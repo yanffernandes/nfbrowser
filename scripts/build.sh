@@ -31,7 +31,7 @@ rm -rf build/
 mkdir -p build
 
 echo "Generating Xcode project..."
-xcodegen
+./scripts/generate-project.sh
 
 cat > "$EXPORT_OPTIONS_PLIST" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>

@@ -30,22 +30,25 @@ ensure_formula() {
     echo "  $cmd: ok"
 }
 
-ensure_formula xcodegen xcodegen
-ensure_formula swiftlint swiftlint
-ensure_formula swiftformat swiftformat
-ensure_formula xcbeautify xcbeautify
-ensure_formula lefthook lefthook
+if ! xcodebuild -version >/dev/null 2>&1; then
+    echo "Install Xcode and select it in Xcode > Settings > Locations > Command Line Tools." >&2
+    exit 1
+fi
 ensure_formula cmake cmake
 ensure_formula ninja ninja
+./scripts/tool.sh swiftlint version
+./scripts/tool.sh swiftformat --version
+./scripts/tool.sh xcodegen --version
 
-lefthook install
-echo "Git hooks installed."
+if [[ -e .git && -z "${CI:-}" ]]; then
+    ensure_formula lefthook lefthook
+    lefthook install
+    echo "Git hooks installed."
+fi
 
 ./scripts/setup-cef.sh
 echo "Chromium (CEF) ready."
 
-xcodegen
-echo "Xcode project generated."
+./scripts/generate-project.sh
 
-echo ""
-echo "Setup complete."
+echo "Ready. Run ./scripts/test.sh or open NFBrowser.xcodeproj."

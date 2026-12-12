@@ -19,6 +19,10 @@ buildServer.json
 # Swift Package Manager
 .swiftpm/
 Package.resolved
+!/Package.resolved
+.build/
+__pycache__/
+*.py[cod]
 
 # macOS
 .DS_Store
