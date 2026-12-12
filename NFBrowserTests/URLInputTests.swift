@@ -3,17 +3,20 @@ import Foundation
 import Testing
 
 struct URLInputTests {
-    @Test func fileURLConstructionAndValidation() {
-        let fileURLString = "file:///Users/yanfernandes/Downloads/teste.html"
-        #expect(isValidURL(fileURLString))
-        let url = constructURL(from: fileURLString)
-        #expect(url != nil)
-        #expect(url?.isFileURL == true)
-        #expect(url?.path == "/Users/yanfernandes/Downloads/teste.html")
+    @Test func fileURLConstructionAndValidation() throws {
+        let file = FileManager.default.temporaryDirectory
+            .appendingPathComponent("test page \(UUID().uuidString).html")
+        try Data("<title>Local</title>".utf8).write(to: file, options: .withoutOverwriting)
+        defer { try? FileManager.default.removeItem(at: file) }
 
-        let tmpURL = constructURL(from: "/tmp")
-        #expect(tmpURL != nil)
-        #expect(tmpURL?.isFileURL == true)
+        #expect(file.absoluteString.contains("%20"))
+        for input in [file.path, file.absoluteString] {
+            #expect(isValidURL(input))
+            let url = try #require(constructURL(from: input))
+            #expect(url.isFileURL)
+            #expect(url.standardizedFileURL == file.standardizedFileURL)
+        }
+        #expect(constructURL(from: file.deletingLastPathComponent().path)?.isFileURL == true)
     }
 
     @Test func aboutAndDataSchemesRequirePayload() {
