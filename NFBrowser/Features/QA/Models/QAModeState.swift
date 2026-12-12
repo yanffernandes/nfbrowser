@@ -71,9 +71,9 @@ final class QAModeState: ObservableObject {
             isMultiDeviceActive = false
             isCrossEngineActive = false
             activePreset = preset
-            if preset != .custom, let d = preset.dimensions {
-                customWidth = d.width
-                customHeight = d.height
+            if preset != .custom, let dimensions = preset.dimensions {
+                customWidth = dimensions.width
+                customHeight = dimensions.height
             }
         }
     }

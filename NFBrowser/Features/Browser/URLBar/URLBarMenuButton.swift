@@ -50,7 +50,6 @@ struct URLBarMenuButton: View {
         let menu = NSMenu()
         let activeTab = tabManager.activeTab
 
-        // 1. Profile / Space info
         if let container = tabManager.activeContainer {
             let profileItem = NSMenuItem(
                 title: "\(container.name)",
@@ -63,7 +62,23 @@ struct URLBarMenuButton: View {
             menu.addItem(NSMenuItem.separator())
         }
 
-        // 2. Viewport Size Submenu
+        addViewportMenu(to: menu, tab: activeTab)
+        addComparisonModes(to: menu, tab: activeTab)
+        menu.addItem(.separator())
+        addImportMenu(to: menu, tab: activeTab)
+        menu.addItem(.separator())
+        addScreenshot(to: menu, tab: activeTab)
+        addVisionMenu(to: menu, tab: activeTab)
+        addColorSchemeMenu(to: menu, tab: activeTab)
+        addHistoryAndShare(to: menu, sourceView: sourceView)
+
+        let point = NSPoint(x: 0, y: sourceView.bounds.height + 4)
+        menu.popUp(positioning: nil, at: point, in: sourceView)
+    }
+}
+
+private extension URLBarMenuButton {
+    func addViewportMenu(to menu: NSMenu, tab activeTab: Tab?) {
         let viewportItem = NSMenuItem(title: "Viewport Size", action: nil, keyEquivalent: "")
         let viewportMenu = NSMenu(title: "Viewport Size")
 
@@ -88,8 +103,9 @@ struct URLBarMenuButton: View {
         }
         viewportItem.submenu = viewportMenu
         menu.addItem(viewportItem)
+    }
 
-        // 3. Multi-Device Grid Mode
+    func addComparisonModes(to menu: NSMenu, tab activeTab: Tab?) {
         let multiDeviceItem = NSMenuItem(
             title: "Multi-Device Grid (QA)",
             action: #selector(MenuActions.shareAction(_:)),
@@ -109,7 +125,6 @@ struct URLBarMenuButton: View {
         multiDeviceItem.representedObject = multiDeviceDelegate
         menu.addItem(multiDeviceItem)
 
-        // 4. Cross-Engine Compare Mode
         let crossEngineItem = NSMenuItem(
             title: "Cross-Engine Compare (WebKit vs Chromium)",
             action: #selector(MenuActions.shareAction(_:)),
@@ -128,14 +143,20 @@ struct URLBarMenuButton: View {
         crossEngineItem.target = crossEngineDelegate
         crossEngineItem.representedObject = crossEngineDelegate
         menu.addItem(crossEngineItem)
+    }
 
-        menu.addItem(NSMenuItem.separator())
-
-        // 5. Import Cookies Submenu
+    func addImportMenu(to menu: NSMenu, tab activeTab: Tab?) {
         let importCookiesItem = NSMenuItem(title: "Import Cookies", action: nil, keyEquivalent: "")
         let importCookiesMenu = NSMenu(title: "Import Cookies")
 
-        // From Arc Browser
+        addArcItems(to: importCookiesMenu, tab: activeTab)
+        addChromeItems(to: importCookiesMenu, tab: activeTab)
+        addFileItem(to: importCookiesMenu, tab: activeTab)
+        importCookiesItem.submenu = importCookiesMenu
+        menu.addItem(importCookiesItem)
+    }
+
+    func addArcItems(to menu: NSMenu, tab activeTab: Tab?) {
         let importArcItem = NSMenuItem(
             title: "From Arc Browser (Current Site)",
             action: #selector(MenuActions.shareAction(_:)),
@@ -159,7 +180,7 @@ struct URLBarMenuButton: View {
         }
         importArcItem.target = importArcDelegate
         importArcItem.representedObject = importArcDelegate
-        importCookiesMenu.addItem(importArcItem)
+        menu.addItem(importArcItem)
 
         // From Arc Browser (All)
         let importArcAllItem = NSMenuItem(
@@ -184,9 +205,10 @@ struct URLBarMenuButton: View {
         }
         importArcAllItem.target = importArcAllDelegate
         importArcAllItem.representedObject = importArcAllDelegate
-        importCookiesMenu.addItem(importArcAllItem)
+        menu.addItem(importArcAllItem)
+    }
 
-        // From Google Chrome (Current Site)
+    func addChromeItems(to menu: NSMenu, tab activeTab: Tab?) {
         let importChromeItem = NSMenuItem(
             title: "From Google Chrome (Current Site)",
             action: #selector(MenuActions.shareAction(_:)),
@@ -210,7 +232,7 @@ struct URLBarMenuButton: View {
         }
         importChromeItem.target = importChromeDelegate
         importChromeItem.representedObject = importChromeDelegate
-        importCookiesMenu.addItem(importChromeItem)
+        menu.addItem(importChromeItem)
 
         // From Google Chrome (All Cookies)
         let importChromeAllItem = NSMenuItem(
@@ -235,9 +257,10 @@ struct URLBarMenuButton: View {
         }
         importChromeAllItem.target = importChromeAllDelegate
         importChromeAllItem.representedObject = importChromeAllDelegate
-        importCookiesMenu.addItem(importChromeAllItem)
+        menu.addItem(importChromeAllItem)
+    }
 
-        // From JSON File
+    func addFileItem(to menu: NSMenu, tab activeTab: Tab?) {
         let importJSONItem = NSMenuItem(
             title: "From JSON File...",
             action: #selector(MenuActions.shareAction(_:)),
@@ -268,14 +291,12 @@ struct URLBarMenuButton: View {
         }
         importJSONItem.target = importJSONDelegate
         importJSONItem.representedObject = importJSONDelegate
-        importCookiesMenu.addItem(importJSONItem)
+        menu.addItem(importJSONItem)
+    }
+}
 
-        importCookiesItem.submenu = importCookiesMenu
-        menu.addItem(importCookiesItem)
-
-        menu.addItem(NSMenuItem.separator())
-
-        // 5. QA Quick Tools
+private extension URLBarMenuButton {
+    func addScreenshot(to menu: NSMenu, tab activeTab: Tab?) {
         let screenshotItem = NSMenuItem(
             title: "Capture Screenshot",
             action: #selector(MenuActions.shareAction(_:)),
@@ -301,8 +322,9 @@ struct URLBarMenuButton: View {
         screenshotItem.target = screenshotDelegate
         screenshotItem.representedObject = screenshotDelegate
         menu.addItem(screenshotItem)
+    }
 
-        // 6. Vision Defect Submenu
+    func addVisionMenu(to menu: NSMenu, tab activeTab: Tab?) {
         let visionItem = NSMenuItem(title: "Emulate Vision Defect", action: nil, keyEquivalent: "")
         let visionMenu = NSMenu(title: "Emulate Vision Defect")
         for filter in VisionDefectFilter.allCases {
@@ -327,8 +349,9 @@ struct URLBarMenuButton: View {
         }
         visionItem.submenu = visionMenu
         menu.addItem(visionItem)
+    }
 
-        // 7. Force Color Scheme Submenu
+    func addColorSchemeMenu(to menu: NSMenu, tab activeTab: Tab?) {
         let schemeItem = NSMenuItem(title: "Emulate Color Scheme", action: nil, keyEquivalent: "")
         let schemeMenu = NSMenu(title: "Emulate Color Scheme")
         for scheme in ForcedColorScheme.allCases {
@@ -353,8 +376,9 @@ struct URLBarMenuButton: View {
         }
         schemeItem.submenu = schemeMenu
         menu.addItem(schemeItem)
+    }
 
-        // History
+    func addHistoryAndShare(to menu: NSMenu, sourceView: NSView) {
         let historyItem = NSMenuItem(
             title: "Browsing History",
             action: #selector(MenuActions.shareAction(_:)),
@@ -368,7 +392,6 @@ struct URLBarMenuButton: View {
         historyItem.representedObject = historyDelegate
         menu.addItem(historyItem)
 
-        // 6. Share Link
         let shareItem = NSMenuItem(
             title: "Share Link",
             action: #selector(MenuActions.shareAction(_:)),
@@ -381,9 +404,6 @@ struct URLBarMenuButton: View {
         shareItem.target = delegate
         shareItem.representedObject = delegate
         menu.addItem(shareItem)
-
-        let point = NSPoint(x: 0, y: sourceView.bounds.height + 4)
-        menu.popUp(positioning: nil, at: point, in: sourceView)
     }
 }
 

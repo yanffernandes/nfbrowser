@@ -185,7 +185,55 @@ final class BrowserAgentBridge: ObservableObject {
         connection.send(content: data, completion: .contentProcessed { _ in connection.cancel() })
     }
 
-    private func handle(action: String, payload: [String: Any]) async -> BrowserAgentHTTPResponse {
+    private static func parseRequest(_ data: Data) -> RequestParseResult {
+        let separator = Data("\r\n\r\n".utf8)
+        guard let range = data.range(of: separator) else {
+            return data.count > 32768 ? .invalid("Request headers too large", 413) : .incomplete
+        }
+        let headerData = data[..<range.lowerBound]
+        guard let headerText = String(data: headerData, encoding: .utf8) else {
+            return .invalid("Invalid request headers", 400)
+        }
+        let lines = headerText.components(separatedBy: "\r\n")
+        guard let requestLine = lines.first else { return .invalid("Missing request line", 400) }
+        let parts = requestLine.split(separator: " ")
+        guard parts.count == 3 else { return .invalid("Invalid request line", 400) }
+
+        var headers: [String: String] = [:]
+        for line in lines.dropFirst() {
+            guard let colon = line.firstIndex(of: ":") else { continue }
+            let name = line[..<colon].trimmingCharacters(in: .whitespaces).lowercased()
+            let value = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
+            headers[name] = value
+        }
+        let contentLength = Int(headers["content-length"] ?? "0") ?? -1
+        guard contentLength >= 0 else { return .invalid("Invalid content length", 400) }
+        guard contentLength <= 1_000_000 else { return .invalid("Request body too large", 413) }
+        let bodyStart = range.upperBound
+        guard data.count >= bodyStart + contentLength else { return .incomplete }
+        let bodyData = data[bodyStart ..< (bodyStart + contentLength)]
+        let payload: [String: Any]
+        if contentLength == 0 {
+            payload = [:]
+        } else if let object = try? JSONSerialization.jsonObject(with: bodyData) as? [String: Any] {
+            payload = object
+        } else {
+            return .invalid("Request body must be a JSON object", 400)
+        }
+        return .request(HTTPRequest(
+            method: String(parts[0]),
+            path: String(parts[1].split(separator: "?", maxSplits: 1).first ?? ""),
+            headers: headers,
+            payload: payload
+        ))
+    }
+}
+
+
+// MARK: - Browser actions
+
+private extension BrowserAgentBridge {
+    func handle(action: String, payload: [String: Any]) async -> BrowserAgentHTTPResponse {
         guard let tabManager else {
             return .failure("NF Browser is not ready", status: 500)
         }
@@ -214,7 +262,7 @@ final class BrowserAgentBridge: ObservableObject {
         }
     }
 
-    private func tabsResponse(from tabManager: TabManager) -> BrowserAgentHTTPResponse {
+    func tabsResponse(from tabManager: TabManager) -> BrowserAgentHTTPResponse {
         let tabs = (tabManager.activeContainer?.tabs ?? [])
             .sorted { $0.order > $1.order }
             .map { tab in
@@ -228,7 +276,7 @@ final class BrowserAgentBridge: ObservableObject {
         return .success(["tabs": tabs, "space": tabManager.activeContainer?.name ?? ""])
     }
 
-    private func switchTab(_ payload: [String: Any], in tabManager: TabManager) -> BrowserAgentHTTPResponse {
+    func switchTab(_ payload: [String: Any], in tabManager: TabManager) -> BrowserAgentHTTPResponse {
         guard let rawID = payload["tab_id"] as? String, let id = UUID(uuidString: rawID),
               let container = tabManager.activeContainer,
               let tab = container.tabs.first(where: { $0.id == id })
@@ -239,7 +287,7 @@ final class BrowserAgentBridge: ObservableObject {
         return .success(["active_tab": id.uuidString, "url": tab.url.absoluteString])
     }
 
-    private func openNewTab(_ payload: [String: Any], in tabManager: TabManager) -> BrowserAgentHTTPResponse {
+    func openNewTab(_ payload: [String: Any], in tabManager: TabManager) -> BrowserAgentHTTPResponse {
         guard let rawURL = payload["url"] as? String,
               let url = URL(string: rawURL),
               ["http", "https"].contains(url.scheme?.lowercased() ?? ""),
@@ -270,7 +318,7 @@ final class BrowserAgentBridge: ObservableObject {
         ])
     }
 
-    private func closeTabAction(_ payload: [String: Any], in tabManager: TabManager) -> BrowserAgentHTTPResponse {
+    func closeTabAction(_ payload: [String: Any], in tabManager: TabManager) -> BrowserAgentHTTPResponse {
         let tab: Tab?
         if let rawID = payload["tab_id"] as? String, let id = UUID(uuidString: rawID) {
             tab = tabManager.activeContainer?.tabs.first(where: { $0.id == id })
@@ -283,7 +331,7 @@ final class BrowserAgentBridge: ObservableObject {
         return .success(["closed_tab": idString])
     }
 
-    private func searchAction(_ payload: [String: Any], in tabManager: TabManager) -> BrowserAgentHTTPResponse {
+    func searchAction(_ payload: [String: Any], in tabManager: TabManager) -> BrowserAgentHTTPResponse {
         guard let query = (payload["query"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !query.isEmpty else {
             return .failure("Search query is required")
         }
@@ -332,7 +380,7 @@ final class BrowserAgentBridge: ObservableObject {
         }
     }
 
-    private func extractText(_ tab: Tab?) async -> BrowserAgentHTTPResponse {
+    func extractText(_ tab: Tab?) async -> BrowserAgentHTTPResponse {
         guard let tab, tab.isWebViewReady else { return .failure("No active page") }
         tab.markAgentActive(status: "Reading page text...", duration: 2.0)
         let script = """
@@ -359,7 +407,7 @@ final class BrowserAgentBridge: ObservableObject {
         }
     }
 
-    private func navigate(_ payload: [String: Any], in tabManager: TabManager) -> BrowserAgentHTTPResponse {
+    func navigate(_ payload: [String: Any], in tabManager: TabManager) -> BrowserAgentHTTPResponse {
         guard let tab = tabManager.activeTab else { return .failure("No active tab") }
         guard let rawURL = payload["url"] as? String,
               let url = URL(string: rawURL),
@@ -374,7 +422,7 @@ final class BrowserAgentBridge: ObservableObject {
         return .success(["navigating_to": url.absoluteString])
     }
 
-    private func navigateBack(in tabManager: TabManager) -> BrowserAgentHTTPResponse {
+    func navigateBack(in tabManager: TabManager) -> BrowserAgentHTTPResponse {
         guard let tab = tabManager.activeTab, tab.canGoBack else { return .failure("No previous page") }
         tab.goBack()
         tab.markAgentActive(status: "Navigating back...", duration: 2.0)
@@ -382,7 +430,7 @@ final class BrowserAgentBridge: ObservableObject {
         return .success(["action": "back"])
     }
 
-    private func navigateForward(in tabManager: TabManager) -> BrowserAgentHTTPResponse {
+    func navigateForward(in tabManager: TabManager) -> BrowserAgentHTTPResponse {
         guard let tab = tabManager.activeTab, tab.canGoForward else { return .failure("No next page") }
         tab.goForward()
         tab.markAgentActive(status: "Navigating forward...", duration: 2.0)
@@ -390,7 +438,7 @@ final class BrowserAgentBridge: ObservableObject {
         return .success(["action": "forward"])
     }
 
-    private func reload(in tabManager: TabManager) -> BrowserAgentHTTPResponse {
+    func reload(in tabManager: TabManager) -> BrowserAgentHTTPResponse {
         guard let tab = tabManager.activeTab else { return .failure("No active tab") }
         tab.reload()
         tab.markAgentActive(status: "Reloading page...", duration: 2.0)
@@ -398,7 +446,7 @@ final class BrowserAgentBridge: ObservableObject {
         return .success(["action": "reload"])
     }
 
-    private func scroll(_ payload: [String: Any], in tabManager: TabManager) async -> BrowserAgentHTTPResponse {
+    func scroll(_ payload: [String: Any], in tabManager: TabManager) async -> BrowserAgentHTTPResponse {
         guard let tab = tabManager.activeTab, tab.isWebViewReady else { return .failure("No active page") }
         let direction = payload["direction"] as? String ?? "down"
         let pixels = min(max(abs(payload["pixels"] as? Int ?? 600), 1), 3000)
@@ -412,8 +460,12 @@ final class BrowserAgentBridge: ObservableObject {
         _ = try? await evaluate(tab, script: script)
         return .success(["scrolled": direction, "pixels": pixels])
     }
+}
 
-    private func snapshot(_ tab: Tab?) async -> BrowserAgentHTTPResponse {
+// MARK: - Page interaction
+
+private extension BrowserAgentBridge {
+    func snapshot(_ tab: Tab?) async -> BrowserAgentHTTPResponse {
         guard let tab, tab.isWebViewReady else { return .failure("No active page") }
         tab.markAgentActive(status: "Reading page elements...", duration: 2.0)
         let generation = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
@@ -494,7 +546,7 @@ final class BrowserAgentBridge: ObservableObject {
         }
     }
 
-    private func screenshot(_ tab: Tab?) async -> BrowserAgentHTTPResponse {
+    func screenshot(_ tab: Tab?) async -> BrowserAgentHTTPResponse {
         guard let tab, tab.isWebViewReady else { return .failure("No active page") }
         tab.markAgentActive(status: "Capturing viewport screenshot...", duration: 1.5)
         do {
@@ -524,7 +576,7 @@ final class BrowserAgentBridge: ObservableObject {
         }
     }
 
-    private func click(_ tab: Tab?, payload: [String: Any]) async -> BrowserAgentHTTPResponse {
+    func click(_ tab: Tab?, payload: [String: Any]) async -> BrowserAgentHTTPResponse {
         guard let tab, tab.isWebViewReady else { return .failure("No active page") }
         guard let reference = payload["reference"] as? String,
               let context = references[reference],
@@ -585,7 +637,7 @@ final class BrowserAgentBridge: ObservableObject {
         }
     }
 
-    private func fill(_ tab: Tab?, payload: [String: Any]) async -> BrowserAgentHTTPResponse {
+    func fill(_ tab: Tab?, payload: [String: Any]) async -> BrowserAgentHTTPResponse {
         guard let tab, tab.isWebViewReady else { return .failure("No active page") }
         guard let reference = payload["reference"] as? String,
               let context = references[reference],
@@ -654,7 +706,7 @@ final class BrowserAgentBridge: ObservableObject {
         }
     }
 
-    private func evaluate(_ tab: Tab, script: String) async throws -> Any? {
+    func evaluate(_ tab: Tab, script: String) async throws -> Any? {
         try await withCheckedThrowingContinuation { continuation in
             tab.evaluateJavaScript(script) { value, error in
                 if let error {
@@ -666,55 +718,12 @@ final class BrowserAgentBridge: ObservableObject {
         }
     }
 
-    private static func javascriptLiteral(_ value: String) -> String? {
+    static func javascriptLiteral(_ value: String) -> String? {
         guard let data = try? JSONSerialization.data(withJSONObject: [value], options: [.fragmentsAllowed]),
               let array = String(data: data, encoding: .utf8),
               array.count >= 2
         else { return nil }
         return String(array.dropFirst().dropLast())
-    }
-
-    private static func parseRequest(_ data: Data) -> RequestParseResult {
-        let separator = Data("\r\n\r\n".utf8)
-        guard let range = data.range(of: separator) else {
-            return data.count > 32768 ? .invalid("Request headers too large", 413) : .incomplete
-        }
-        let headerData = data[..<range.lowerBound]
-        guard let headerText = String(data: headerData, encoding: .utf8) else {
-            return .invalid("Invalid request headers", 400)
-        }
-        let lines = headerText.components(separatedBy: "\r\n")
-        guard let requestLine = lines.first else { return .invalid("Missing request line", 400) }
-        let parts = requestLine.split(separator: " ")
-        guard parts.count == 3 else { return .invalid("Invalid request line", 400) }
-
-        var headers: [String: String] = [:]
-        for line in lines.dropFirst() {
-            guard let colon = line.firstIndex(of: ":") else { continue }
-            let name = line[..<colon].trimmingCharacters(in: .whitespaces).lowercased()
-            let value = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
-            headers[name] = value
-        }
-        let contentLength = Int(headers["content-length"] ?? "0") ?? -1
-        guard contentLength >= 0 else { return .invalid("Invalid content length", 400) }
-        guard contentLength <= 1_000_000 else { return .invalid("Request body too large", 413) }
-        let bodyStart = range.upperBound
-        guard data.count >= bodyStart + contentLength else { return .incomplete }
-        let bodyData = data[bodyStart ..< (bodyStart + contentLength)]
-        let payload: [String: Any]
-        if contentLength == 0 {
-            payload = [:]
-        } else if let object = try? JSONSerialization.jsonObject(with: bodyData) as? [String: Any] {
-            payload = object
-        } else {
-            return .invalid("Request body must be a JSON object", 400)
-        }
-        return .request(HTTPRequest(
-            method: String(parts[0]),
-            path: String(parts[1].split(separator: "?", maxSplits: 1).first ?? ""),
-            headers: headers,
-            payload: payload
-        ))
     }
 }
 

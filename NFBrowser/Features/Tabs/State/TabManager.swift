@@ -39,7 +39,6 @@ private struct ClosedTabSnapshot {
 }
 
 @MainActor
-// swiftlint:disable:next type_body_length
 class TabManager: ObservableObject {
     @Published var activeContainer: TabContainer?
     @Published var activeTab: Tab?
@@ -97,7 +96,12 @@ class TabManager: ObservableObject {
         startCleanupTimer()
     }
 
-    // MARK: - Public API's
+    deinit {
+        cleanupTimer?.invalidate()
+        accessStampItem?.cancel()
+    }
+
+    // MARK: - Tab actions
 
     func search(_ text: String) -> [Tab] {
         tabSearchingService.search(
@@ -152,38 +156,11 @@ class TabManager: ObservableObject {
         try? modelContext.save()
     }
 
-    // MARK: - Container Public API's
+    // MARK: - Spaces
 
     func moveTabToContainer(_ tab: Tab, toContainer: TabContainer) {
         tab.container = toContainer
         try? modelContext.save()
-    }
-
-    func openSplitTab(_ tab: Tab) {
-        guard tab.id != activeTab?.id else { return }
-        splitTab = tab
-    }
-
-    func closeSplitTab() {
-        splitTab = nil
-    }
-
-    func swapSplitTabs() {
-        guard let currentSplit = splitTab, let currentActive = activeTab else { return }
-        splitTab = currentActive
-        activateTab(currentSplit)
-    }
-
-    func toggleSplitWithNextTab() {
-        if splitTab != nil {
-            splitTab = nil
-            return
-        }
-        guard let currentTab = activeTab, let container = activeContainer else { return }
-        let otherTabs = container.tabs.filter { $0.id != currentTab.id }
-        if let nextTab = otherTabs.first {
-            openSplitTab(nextTab)
-        }
     }
 
     private func initializeActiveContainerAndTab() {
@@ -367,310 +344,9 @@ class TabManager: ObservableObject {
         prewarmTabs(in: container)
         try? modelContext.save()
     }
+}
 
-    // MARK: - Tab Public API's
-
-    func addTab(
-        title: String = "Untitled",
-        // Will Always Work
-        url: URL = URL(string: "about:blank")!,
-        container: TabContainer,
-        favicon: URL? = nil,
-        historyManager: HistoryManager? = nil,
-        downloadManager: DownloadManager? = nil,
-        isPrivate: Bool
-    ) -> Tab {
-        let cleanHost: String? = {
-            guard let host = url.host else { return nil }
-            return host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
-        }()
-        let newTab = Tab(
-            url: url,
-            title: cleanHost ?? "New Tab",
-            favicon: favicon,
-            container: container,
-            type: .normal,
-            isPlayingMedia: false,
-            order: container.tabs.count + 1,
-            historyManager: historyManager,
-            downloadManager: downloadManager,
-            tabManager: self,
-            isPrivate: isPrivate
-        )
-        modelContext.insert(newTab)
-        container.tabs.append(newTab)
-        activeTab?.maybeIsActive  = false
-        activeTab = newTab
-        activeTab?.maybeIsActive  = true
-        newTab.lastAccessedAt = Date()
-        container.lastAccessedAt = Date()
-
-        // Initialize the WebView for the new active tab
-        newTab.restoreTransientState(
-            historyManager: historyManager ?? HistoryManager(
-                modelContainer: modelContainer,
-                modelContext: modelContext
-            ),
-            downloadManager: downloadManager ?? DownloadManager(
-                modelContainer: modelContainer,
-                modelContext: modelContext
-            ),
-            tabManager: self,
-            isPrivate: isPrivate
-        )
-
-        try? modelContext.save()
-        return newTab
-    }
-
-    @discardableResult
-    func openTab(
-        url: URL,
-        historyManager: HistoryManager,
-        downloadManager: DownloadManager? = nil,
-        insertAfter: Tab? = nil,
-        focusAfterOpening: Bool = true,
-        isPrivate: Bool,
-        loadSilently: Bool = false
-    ) -> Tab? {
-        guard let container = insertAfter?.container ?? activeContainer else { return nil }
-
-        let host = url.host
-        let faviconURL = host.flatMap { FaviconService.shared.faviconURL(for: $0) }
-        let cleanHost = initialTabTitle(for: url)
-
-        let newOrder: Int
-        let parentTab = insertAfter ?? (focusAfterOpening ? nil : activeTab)
-        if let parentTab, parentTab.container.id == container.id, parentTab.type == .normal {
-            // Shift down tabs below the parent tab so the new tab is placed directly below it
-            for tab in container.tabs where tab.type == .normal && tab.order < parentTab.order {
-                tab.order -= 1
-            }
-            newOrder = parentTab.order - 1
-        } else if !focusAfterOpening {
-            // Place at the bottom of open normal tabs
-            let minOrder = container.tabs.filter { $0.type == .normal }.map(\.order).min() ?? 1
-            newOrder = minOrder - 1
-        } else {
-            // Place at the top of open normal tabs
-            let maxOrder = container.tabs.filter { $0.type == .normal }.map(\.order).max() ?? 0
-            newOrder = maxOrder + 1
-        }
-
-        let newTab = Tab(
-            url: url,
-            title: cleanHost,
-            favicon: faviconURL,
-            container: container,
-            type: .normal,
-            isPlayingMedia: false,
-            order: newOrder,
-            historyManager: historyManager,
-            downloadManager: downloadManager,
-            tabManager: self,
-            isPrivate: isPrivate
-        )
-        modelContext.insert(newTab)
-        container.tabs.append(newTab)
-
-        if focusAfterOpening {
-            activateTab(newTab)
-        }
-        if focusAfterOpening || loadSilently {
-            // Initialize the WebView for the new tab (loads in background if not focused)
-            newTab.restoreTransientState(
-                historyManager: historyManager,
-                downloadManager: downloadManager ?? DownloadManager(
-                    modelContainer: modelContainer,
-                    modelContext: modelContext
-                ),
-                tabManager: self,
-                isPrivate: isPrivate
-            )
-        }
-
-        container.lastAccessedAt = Date()
-        try? modelContext.save()
-        return newTab
-    }
-
-    @discardableResult
-    func createTabForNewWindow(
-        request: BrowserPopupRequest,
-        parentTab: Tab,
-        focusAfterOpening: Bool = true
-    ) -> BrowserPage? {
-        createTabForNewWindow(
-            popupRequest: request,
-            targetURL: request.url,
-            parentTab: parentTab,
-            focusAfterOpening: focusAfterOpening
-        )
-    }
-
-    @discardableResult
-    private func createTabForNewWindow(
-        popupRequest: BrowserPopupRequest,
-        targetURL: URL? = nil,
-        parentTab: Tab,
-        focusAfterOpening: Bool = true
-    ) -> BrowserPage? {
-        let container = parentTab.container
-        let targetURL = targetURL ?? URL(string: "about:blank")!
-        let host = targetURL.host
-        let cleanHost = initialTabTitle(for: targetURL)
-        let faviconURL = host.flatMap { FaviconService.shared.faviconURL(for: $0) }
-
-        // Shift down tabs below the parent tab so the new tab is placed directly below it
-        let newOrder: Int
-        if parentTab.type == .normal {
-            for tab in container.tabs where tab.type == .normal && tab.order < parentTab.order {
-                tab.order -= 1
-            }
-            newOrder = parentTab.order - 1
-        } else {
-            let maxOrder = container.tabs.filter { $0.type == .normal }.map(\.order).max() ?? 0
-            newOrder = maxOrder + 1
-        }
-
-        let newTab = Tab(
-            url: targetURL,
-            title: cleanHost,
-            favicon: faviconURL,
-            container: container,
-            type: .normal,
-            isPlayingMedia: false,
-            order: newOrder,
-            historyManager: parentTab.historyManager,
-            downloadManager: parentTab.downloadManager,
-            tabManager: self,
-            isPrivate: parentTab.isPrivate
-        )
-        modelContext.insert(newTab)
-        container.tabs.append(newTab)
-
-        let engine = BrowserEngine.shared
-        let engineKind = container.engineKind
-        let profile = engine.makeProfile(
-            engineKind: engineKind,
-            identifier: container.id,
-            isPrivate: parentTab.isPrivate
-        )
-        let privacySettings = SettingsStore.shared.privacySettings(for: container.id)
-        let userScripts = OraBrowserScripts.userScripts() + BrowserPrivacyService.privacyScripts(for: privacySettings)
-        let page = engine.makePage(
-            engineKind: engineKind,
-            profile: profile,
-            configuration: BrowserPageConfiguration.oraDefault(
-                engineKind: engineKind,
-                userScripts: userScripts,
-                privacySettings: privacySettings
-            ),
-            popupRequest: popupRequest,
-            delegate: nil
-        )
-
-        newTab.browserPage = page
-        newTab.setupBrowserPageDelegate(for: page)
-        newTab.isWebViewReady = true
-        newTab.syncBackgroundColorFromHex()
-
-        if focusAfterOpening {
-            activateTab(newTab)
-        }
-
-        container.lastAccessedAt = Date()
-        try? modelContext.save()
-        return page
-    }
-
-    // MARK: - Peek (Floating Preview)
-
-    func openPeek(url: URL) {
-        guard let container = activeContainer else { return }
-
-        if let existing = peekTab {
-            existing.stopMedia {
-                DispatchQueue.main.async {
-                    existing.destroyWebView()
-                }
-            }
-        }
-
-        let cleanHost = url.host?.replacingOccurrences(of: "www.", with: "") ?? "New Tab"
-        let faviconURL = URL(string: "https://\(cleanHost)/favicon.ico")
-
-        let hManager = self.historyManager ?? HistoryManager(modelContainer: modelContainer, modelContext: modelContext)
-        let dManager = self.downloadManager ?? DownloadManager(
-            modelContainer: modelContainer,
-            modelContext: modelContext
-        )
-
-        let newTab = Tab(
-            url: url,
-            title: cleanHost,
-            favicon: faviconURL,
-            container: container,
-            type: .normal,
-            isPlayingMedia: false,
-            order: 0,
-            historyManager: hManager,
-            downloadManager: dManager,
-            tabManager: self,
-            isPrivate: false
-        )
-
-        newTab.restoreTransientState(
-            historyManager: hManager,
-            downloadManager: dManager,
-            tabManager: self,
-            isPrivate: false
-        )
-
-        withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
-            self.peekTab = newTab
-        }
-    }
-
-    func closePeek() {
-        guard let tab = peekTab else { return }
-        withAnimation(.easeOut(duration: 0.18)) {
-            self.peekTab = nil
-        }
-        tab.stopMedia {
-            DispatchQueue.main.async {
-                tab.destroyWebView()
-            }
-        }
-    }
-
-    func promotePeekTab() {
-        guard let tab = peekTab, let container = activeContainer else { return }
-
-        let parentTab = activeTab
-        let newOrder: Int
-        if let parentTab, parentTab.container.id == container.id, parentTab.type == .normal {
-            for t in container.tabs where t.type == .normal && t.order < parentTab.order {
-                t.order -= 1
-            }
-            newOrder = parentTab.order - 1
-        } else {
-            let minOrder = container.tabs.filter { $0.type == .normal }.map(\.order).min() ?? 1
-            newOrder = minOrder - 1
-        }
-
-        tab.order = newOrder
-        tab.container = container
-        modelContext.insert(tab)
-        container.tabs.append(tab)
-        try? modelContext.save()
-
-        withAnimation(.easeOut(duration: 0.18)) {
-            self.peekTab = nil
-        }
-        self.activateTab(tab)
-    }
-
+extension TabManager {
     func reorderTabs(from: Tab, toTab: Tab) {
         from.container.reorderTabs(from: from, to: toTab)
         try? modelContext.save()
@@ -911,11 +587,6 @@ class TabManager: ObservableObject {
         }
     }
 
-    deinit {
-        cleanupTimer?.invalidate()
-        accessStampItem?.cancel()
-    }
-
     /// Activate a tab by its persistent id. If the tab is in a
     /// different container, also activate that container.
     func activateTab(id: UUID) {
@@ -969,65 +640,6 @@ class TabManager: ObservableObject {
         return []
     }
 
-    func duplicateTab(_ tab: Tab) {
-        guard let historyManager = tab.historyManager else { return }
-        let duplicated = openTab(
-            url: tab.url,
-            historyManager: historyManager,
-            downloadManager: tab.downloadManager,
-            insertAfter: tab,
-            focusAfterOpening: false,
-            isPrivate: tab.isPrivate,
-            loadSilently: true
-        )
-        duplicated?.customTitle = tab.customTitle
-    }
-
-    // MARK: - Folders
-
-    @discardableResult
-    func createFolder(name: String, in container: TabContainer) -> Folder {
-        let folder = Folder(name: name, container: container)
-        container.folders.append(folder)
-        modelContext.insert(folder)
-        try? modelContext.save()
-        return folder
-    }
-
-    func deleteFolder(_ folder: Folder, closeContainedTabs: Bool = false) {
-        let container = folder.container
-        if closeContainedTabs {
-            let tabsToClose = Array(folder.tabs)
-            for tab in tabsToClose {
-                closeTab(tab: tab, shouldTrackForRestore: false)
-            }
-        } else {
-            for tab in Array(folder.tabs) {
-                tab.folder = nil
-            }
-        }
-        container.folders.removeAll { $0.id == folder.id }
-        modelContext.delete(folder)
-        try? modelContext.save()
-    }
-
-    func renameFolder(_ folder: Folder, to newName: String) {
-        let trimmed = newName.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
-        folder.name = trimmed
-        try? modelContext.save()
-    }
-
-    func moveTab(_ tab: Tab, to folder: Folder?) {
-        tab.folder = folder
-        try? modelContext.save()
-    }
-
-    func toggleFolder(_ folder: Folder) {
-        folder.isOpened.toggle()
-        try? modelContext.save()
-    }
-
     func refreshPrivacySettings(for containerId: UUID) {
         rebuildLoadedPages(for: containerId)
     }
@@ -1060,16 +672,6 @@ class TabManager: ObservableObject {
 }
 
 private extension TabManager {
-    func initialTabTitle(for url: URL) -> String {
-        if url.isFileURL {
-            return url.lastPathComponent.isEmpty ? "Local File" : url.lastPathComponent
-        }
-        if let host = url.host {
-            return host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
-        }
-        return url.scheme == "about" ? "Nova aba" : url.absoluteString
-    }
-
     func fetchContainer(id: UUID) -> TabContainer? {
         let descriptor = FetchDescriptor<TabContainer>(
             predicate: #Predicate { $0.id == id }

@@ -22,7 +22,7 @@ struct FavTabsGrid: View {
     private static let tile: CGFloat = 36
 
     var body: some View {
-        FavTileLayout(count: tabs.count, gap: Self.gap, tile: Self.tile) {
+        FavTileLayout(showsPlaceholder: tabs.isEmpty, gap: Self.gap, tile: Self.tile) {
             cells
         }
         .onDrop(
@@ -77,11 +77,11 @@ struct FavTabsGrid: View {
 
 /// Tiles in even columns, sized from the width the sidebar actually offers.
 private struct FavTileLayout: Layout {
-    var count: Int
+    var showsPlaceholder: Bool
     var gap: CGFloat
     var tile: CGFloat
 
-    private func columns(for width: CGFloat) -> Int {
+    private func columns(for width: CGFloat, count: Int) -> Int {
         let width = width.isFinite ? max(width, 1) : 240
         func fitting(_ tile: CGFloat) -> Int {
             let raw = (width + gap) / (tile + gap)
@@ -100,14 +100,14 @@ private struct FavTileLayout: Layout {
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let proposed = proposal.width ?? 240
         let width = proposed.isFinite && proposed > 1 ? proposed : 240
-        let columns = columns(for: width)
+        let columns = columns(for: width, count: subviews.count)
         let rows = max(1, (max(subviews.count, 1) + columns - 1) / columns)
         let height = CGFloat(rows) * tile + CGFloat(max(0, rows - 1)) * gap
         return CGSize(width: width, height: height)
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        if count == 0, let only = subviews.first {
+        if showsPlaceholder, let only = subviews.first {
             only.place(
                 at: CGPoint(x: bounds.minX, y: bounds.minY),
                 anchor: .topLeading,
@@ -115,7 +115,7 @@ private struct FavTileLayout: Layout {
             )
             return
         }
-        let columns = max(columns(for: bounds.width), 1)
+        let columns = max(columns(for: bounds.width, count: subviews.count), 1)
         let tileWidth = max(1, floor((bounds.width - gap * CGFloat(columns - 1)) / CGFloat(columns)))
         let proposal = ProposedViewSize(width: tileWidth, height: tile)
         for (index, subview) in subviews.enumerated() {
