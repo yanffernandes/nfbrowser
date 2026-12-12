@@ -27,3 +27,21 @@ load_update_signer() {
         die "Missing NF Browser signing key. See SECURITY.md."
     [[ "$NF_UPDATE_PUBLIC_KEY" =~ ^[a-zA-Z0-9+/]{43}=$ ]] || die "Invalid NF Browser public key."
 }
+
+# Build a fresh disk image from this exact app, with no other build products.
+make_nf_disk_image() (
+    set -euo pipefail
+    local app="$1" output="$2" work
+    [[ -d "$app" && ! -L "$app" ]] || die "Missing app bundle."
+    [[ ! -e "$output" && ! -L "$output" ]] || die "Move the previous disk image aside."
+    codesign --verify --strict --deep -R='identifier "org.nflab.browser"' "$app"
+    work="$(mktemp -d "$(dirname "$output")/.nfbrowser-dmg.XXXXXXXX")"
+    trap 'rm -rf "$work"' EXIT
+    mkdir "$work/image"
+    ditto "$app" "$work/image/NFBrowser.app"
+    ln -s /Applications "$work/image/Applications"
+    hdiutil create -quiet -srcfolder "$work/image" -volname "NF Browser" -fs HFS+ -format UDZO "$work/package.dmg"
+    hdiutil verify -quiet "$work/package.dmg"
+    mv -n "$work/package.dmg" "$output"
+    [[ ! -e "$work/package.dmg" ]] || die "Another build already created the disk image."
+)

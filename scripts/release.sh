@@ -53,6 +53,8 @@ expect_property SUPublicEDKey "$NF_UPDATE_PUBLIC_KEY"
 expect_property SURequireSignedFeed true
 expect_property SUSignedFeedFailureExpirationInterval 0
 expect_property SUVerifyUpdateBeforeExtraction true
+minimum="$(plutil -extract LSMinimumSystemVersion raw "$info")"
+architecture="$(lipo -archs "$app/Contents/MacOS/NFBrowser")"
 hdiutil detach "$work/image" -quiet
 mounted=false
 
@@ -63,10 +65,10 @@ fi
     --maximum-deltas 0 --download-url-prefix "$repo/download/v$version/" --embed-release-notes \
     -o "$work/appcast.xml" "$work/packages"
 "$SPARKLE_BIN/sign_update" --account "$SPARKLE_ACCOUNT" --verify "$work/appcast.xml"
-python3 - "$work/appcast.xml" "$repo/download/v$version/$name.dmg" "$build" "$version" "$package" <<'PY'
+signature="$(python3 - "$work/appcast.xml" "$repo/download/v$version/$name.dmg" "$build" "$version" "$package" "$minimum" "$architecture" <<'PY'
 import os, sys, xml.etree.ElementTree as ET
 
-path, url, build, version, archive = sys.argv[1:]
+path, url, build, version, archive, minimum, arch = sys.argv[1:]
 ns = "{http://www.andymatuschak.org/xml-namespaces/sparkle}"
 items = ET.parse(path).findall("./channel/item")
 if len(items) != 1:
@@ -74,10 +76,15 @@ if len(items) != 1:
 item = items[0]
 enclosure = item.find("enclosure")
 if (item.findtext(ns + "version") != build or item.findtext(ns + "shortVersionString") != version
+        or item.findtext(ns + "minimumSystemVersion") != minimum
+        or (arch == "arm64" and item.findtext(ns + "hardwareRequirements") != "arm64")
         or enclosure is None or enclosure.get("url") != url or not enclosure.get(ns + "edSignature")
         or int(enclosure.get("length", "-1")) != os.path.getsize(archive)):
     raise SystemExit("The signed feed does not match the release.")
+print(enclosure.get(ns + "edSignature"))
 PY
+)"
+"$SPARKLE_BIN/sign_update" --account "$SPARKLE_ACCOUNT" --verify "$package" "$signature"
 cmp "$package" "$dmg"
 mv "$work/appcast.xml" "$feed"
 green "Ready for a stable release tagged v$version. Review build/appcast.xml and build/$name.dmg together."

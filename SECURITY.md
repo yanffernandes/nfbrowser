@@ -18,6 +18,10 @@ The source preview works without credentials. Builds without the NF Browser publ
 
 Release builds use the [signed Sparkle appcast](https://sparkle-project.org/documentation/publishing/) at `https://github.com/yanffernandes/nfbrowser/releases/latest/download/appcast.xml`. The client requires a signed feed, a strictly newer integer build, a stable version and the matching NF Browser DMG URL. [Verification before extraction](https://sparkle-project.org/documentation/customization/) is required. Feed failures never expire, so losing the signing key requires a manual upgrade. Debug builds also support a signed test feed on loopback through `NFBROWSER_UPDATE_PREVIEW_PORT`. Release builds ignore that variable.
 
+### Test the updater locally
+
+Run `./scripts/test.sh` to resolve the pinned tools, then `./scripts/test-updates.py`. The second command runs the hosted suite with a disposable test key and a server on `127.0.0.1`. It checks an old version, a modified feed, a signed entry pointing outside the channel and an altered archive. The archive contains inert test data. The test needs no release credentials, never installs an update and removes its temporary key before starting the browser.
+
 ## Release Credentials
 
 The current preview ships as source. For a local install, `./scripts/install.sh` signs the app with an available Apple Development identity or an ad hoc signature. Keep that build on your Mac. For a public binary, maintainers must prepare a separate [Developer ID build and submit it for notarization](https://developer.apple.com/support/developer-id/).
@@ -32,7 +36,7 @@ The optional distribution script `./scripts/build.sh` reads these local `.env` v
 ### Prepare a binary release
 
 1. On the release Mac, run `./scripts/test.sh` to resolve the pinned Sparkle tools. The maintainer provisions the signing key once with `.build/DerivedData/SourcePackages/artifacts/sparkle/Sparkle/bin/generate_keys --account org.nflab.browser.updates`. Retain a protected backup of the private key outside the repository. Only the public key belongs in `NF_UPDATE_PUBLIC_KEY`.
-2. Increase both version fields in `project.yml`. Use a three-part stable version and a build number larger than every previous build. Move any previous release output aside. Run `./scripts/build.sh` with the release credentials. The script reads the public key from that specific Keychain account, embeds it in the build and submits the signed disk image for notarization.
+2. Increase both version fields in `project.yml`. Use a three-part stable version and a build number larger than every previous build. Move any previous release output aside. Run `./scripts/build.sh` with the release credentials. The script embeds the public key from that Keychain account and targets the release Mac’s architecture to match Chromium. It creates a fresh disk image with `hdiutil`, verifies the signing team and submits the signed image for notarization.
 3. Optionally write a short, plain-text summary in `build/NFBrowser-<version>.txt`. Run `./scripts/release.sh` to validate the signed, stapled DMG, check the enclosed app and generate a signed `build/appcast.xml`. Keep this file unchanged after signing.
 4. Review the DMG, appcast and matching source before publishing. Attach all three to the same stable `v<version>` GitHub release and make it the latest release. Keep development builds and source-only previews out of this channel. Verify the upgrade from the previous public build on a test Mac. Neither script publishes to GitHub.
 
