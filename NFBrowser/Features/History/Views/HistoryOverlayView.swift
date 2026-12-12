@@ -21,6 +21,16 @@ struct HistoryOverlayView: View {
     @State private var selectedItemId: UUID?
     @State private var showClearConfirmation = false
     @State private var clearOption: ClearOption = .all
+    private static let pageSize = 200
+    @State private var limit = Self.pageSize
+    @State private var results: [History] = []
+
+    private struct QueryKey: Equatable {
+        let space: UUID?
+        let text: String
+        let limit: Int
+        let revision: Int
+    }
 
     init() {}
 
@@ -29,13 +39,7 @@ struct HistoryOverlayView: View {
         case all
     }
 
-    private var filteredItems: [History] {
-        _ = historyManager.historyRevision
-        return historyManager.searchAll(searchText, containerId: selectedContainerId)
-    }
-
-    private var groupedItems: [(group: HistoryDateGroup, items: [History])] {
-        let items = filteredItems
+    private func groupedItems(_ items: [History]) -> [(group: HistoryDateGroup, items: [History])] {
         var grouped: [HistoryDateGroup: [History]] = [:]
         for item in items {
             let group = HistoryDateGroup.group(for: item.lastAccessedAt)
@@ -50,6 +54,14 @@ struct HistoryOverlayView: View {
     }
 
     var body: some View {
+        let query = QueryKey(
+            space: selectedContainerId,
+            text: searchText,
+            limit: limit,
+            revision: historyManager.historyRevision
+        )
+        let hasMore = results.count > limit
+        let items = Array(results.prefix(limit))
         ZStack {
             // Dismiss background
             Color.black.opacity(0.35)
@@ -61,7 +73,7 @@ struct HistoryOverlayView: View {
             // Modal card
             VStack(spacing: 0) {
                 // Header
-                headerView
+                headerView(hasItems: !items.isEmpty)
 
                 Divider()
 
@@ -71,16 +83,16 @@ struct HistoryOverlayView: View {
                 Divider()
 
                 // Content
-                if filteredItems.isEmpty {
+                if items.isEmpty {
                     emptyStateView
                 } else {
-                    historyListView
+                    historyListView(items, hasMore: hasMore)
                 }
 
                 Divider()
 
                 // Footer
-                footerView
+                footerView(count: items.count, hasMore: hasMore)
             }
             .frame(width: 680, height: 520)
             .background(theme.popoverBackground)
@@ -93,6 +105,20 @@ struct HistoryOverlayView: View {
         }
         .onAppear {
             selectedContainerId = tabManager.activeContainer?.id
+        }
+        .onChange(of: selectedContainerId) { resetSearch() }
+        .onChange(of: searchText) { resetSearch() }
+        .task(id: query) {
+            do {
+                if !query.text.isEmpty { try await Task.sleep(for: .milliseconds(120)) }
+                let entries = try await historyManager.page(query.text, containerId: query.space, limit: query.limit + 1)
+                try Task.checkCancellation()
+                results = entries
+            } catch is CancellationError {
+                return
+            } catch {
+                results = []
+            }
         }
         .confirmationDialog(
             "Clear Browsing History",
@@ -115,7 +141,7 @@ struct HistoryOverlayView: View {
 
     // MARK: - Subviews
 
-    private var headerView: some View {
+    private func headerView(hasItems: Bool) -> some View {
         HStack(spacing: 10) {
             Image(systemName: "clock.arrow.circlepath")
                 .font(.system(size: 16, weight: .semibold))
@@ -127,7 +153,7 @@ struct HistoryOverlayView: View {
 
             Spacer()
 
-            if !filteredItems.isEmpty {
+            if hasItems {
                 Button(action: { showClearConfirmation = true }) {
                     Text("Clear...")
                         .font(.system(size: 12, weight: .medium))
@@ -213,10 +239,10 @@ struct HistoryOverlayView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    private var historyListView: some View {
+    private func historyListView(_ items: [History], hasMore: Bool) -> some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 14) {
-                ForEach(groupedItems, id: \.group.id) { section in
+                ForEach(groupedItems(items), id: \.group.id) { section in
                     VStack(alignment: .leading, spacing: 4) {
                         Text(section.group.rawValue.uppercased())
                             .font(.system(size: 10, weight: .bold))
@@ -242,15 +268,19 @@ struct HistoryOverlayView: View {
                         }
                     }
                 }
+                if hasMore {
+                    Button("Show more history") { limit += Self.pageSize }
+                        .frame(maxWidth: .infinity)
+                }
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
         }
     }
 
-    private var footerView: some View {
+    private func footerView(count: Int, hasMore: Bool) -> some View {
         HStack {
-            Text("\(filteredItems.count) \(filteredItems.count == 1 ? "entry" : "entries")")
+            Text(hasMore ? "Showing \(count) entries" : "\(count) \(count == 1 ? "entry" : "entries")")
                 .font(.system(size: 11))
                 .foregroundColor(.secondary)
 
@@ -266,6 +296,11 @@ struct HistoryOverlayView: View {
     }
 
     // MARK: - Actions
+
+    private func resetSearch() {
+        results = []
+        limit = Self.pageSize
+    }
 
     private func close() {
         appState.showHistory = false

@@ -22,7 +22,7 @@ struct FolderItemView: View {
 
     private var sortedTabs: [Tab] {
         folder.tabs
-            .filter { $0.type == .normal }
+            .filter { $0.type != .fav }
             .sorted(by: { $0.order > $1.order })
     }
 

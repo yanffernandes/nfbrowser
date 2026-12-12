@@ -260,14 +260,14 @@ class Tab: ObservableObject, Identifiable {
         self.isWebViewReady = false
         self.setupBrowserPageDelegate(for: page)
         self.syncBackgroundColorFromHex()
-        // Load page immediately without artificial dispatch delay
-        let url = if self.type != .normal {
-            self.savedURL
-        } else {
-            self.url
-        }
-        page.load(URLRequest(url: url ?? self.url))
+        // A pin's saved URL is its home. Its current page can be deeper in the same browsing session.
+        page.load(URLRequest(url: restorationURL))
         self.isWebViewReady = true
+    }
+
+    var restorationURL: URL {
+        guard type != .normal, let savedURL else { return url }
+        return ["http", "https"].contains(url.scheme?.lowercased() ?? "") ? url : savedURL
     }
 
     func stopMedia(completed: @escaping () -> Void) {

@@ -13,6 +13,7 @@ class LauncherViewModel: ObservableObject {
 
     private let debouncer = Debouncer(delay: 0.2)
     private var autoSuggestionRequestID = 0
+    private var historySearch: Task<Void, Never>?
 
     // Dependencies injected from the view layer
     private(set) var tabManager: TabManager?
@@ -58,10 +59,6 @@ class LauncherViewModel: ObservableObject {
 
         let requestID = nextAutoSuggestionRequestID()
 
-        let histories = historyManager.search(
-            text,
-            activeContainerId: tabManager.activeContainer?.id ?? UUID()
-        )
         let tabs = tabManager.search(text)
 
         suggestions = []
@@ -74,7 +71,19 @@ class LauncherViewModel: ObservableObject {
         let insertIndex = suggestions.count
         requestAutoSuggestions(text, insertAt: insertIndex, requestID: requestID)
 
-        appendHistorySuggestions(histories, itemsCount: &itemsCount)
+        historySearch?.cancel()
+        if let space = tabManager.activeContainer?.id, itemsCount < 5 {
+            let remaining = 5 - itemsCount
+            historySearch = Task { [weak self] in
+                try? await Task.sleep(for: .milliseconds(120))
+                guard !Task.isCancelled,
+                      let entries = try? await historyManager.page(text, containerId: space, limit: remaining),
+                      let self, self.autoSuggestionRequestID == requestID,
+                      tabManager.activeContainer?.id == space
+                else { return }
+                self.appendHistorySuggestions(entries)
+            }
+        }
         appendAISuggestionsIfNeeded(text)
         appendImportSuggestionIfNeeded(text)
 
@@ -169,7 +178,9 @@ class LauncherViewModel: ObservableObject {
             return
         }
         for tab in tabs {
-            if itemsCount >= 2 { break }
+            if itemsCount >= 2 {
+                break
+            }
             suggestions.append(
                 LauncherSuggestion(
                     type: .openedTab,
@@ -266,8 +277,12 @@ class LauncherViewModel: ObservableObject {
                     var localCount = 0
                     var existingTitles = Set(self.suggestions.map(\.title))
                     for searchSuggestion in searchSuggestions {
-                        if localCount == 3 { break }
-                        if existingTitles.contains(searchSuggestion) { continue }
+                        if localCount == 3 {
+                            break
+                        }
+                        if existingTitles.contains(searchSuggestion) {
+                            continue
+                        }
 
                         let insertIndex = insertAt + localCount
                         let suggestion = LauncherSuggestion(
@@ -296,36 +311,35 @@ class LauncherViewModel: ObservableObject {
 
     private func invalidateAutoSuggestionRequests() {
         autoSuggestionRequestID += 1
+        historySearch?.cancel()
         debouncer.cancel()
     }
 
-    private func appendHistorySuggestions(_ histories: [History], itemsCount: inout Int) {
+    private func appendHistorySuggestions(_ histories: [History]) {
         guard let tabManager, let historyManager, let privacyMode else { return }
         let navigateCurrent = self.navigateInCurrentTab
-        for history in histories {
-            if itemsCount >= 5 { break }
-            suggestions.append(
-                LauncherSuggestion(
-                    type: .suggestedLink,
-                    title: history.title,
-                    url: history.url,
-                    faviconURL: history.faviconURL,
-                    faviconLocalFile: history.faviconLocalFile,
-                    action: {
-                        if navigateCurrent {
-                            tabManager.activeTab?.loadURL(history.url.absoluteString)
-                        } else {
-                            tabManager.openTab(
-                                url: history.url,
-                                historyManager: historyManager,
-                                isPrivate: privacyMode.isPrivate
-                            )
-                        }
+        let insertionIndex = suggestions.firstIndex { $0.type == .aiChat } ?? suggestions.endIndex
+        let links = histories.map { history in
+            LauncherSuggestion(
+                type: .suggestedLink,
+                title: history.title,
+                url: history.url,
+                faviconURL: history.faviconURL,
+                faviconLocalFile: history.faviconLocalFile,
+                action: {
+                    if navigateCurrent {
+                        tabManager.activeTab?.loadURL(history.url.absoluteString)
+                    } else {
+                        tabManager.openTab(
+                            url: history.url,
+                            historyManager: historyManager,
+                            isPrivate: privacyMode.isPrivate
+                        )
                     }
-                )
+                }
             )
-            itemsCount += 1
         }
+        suggestions.insert(contentsOf: links, at: insertionIndex)
     }
 
     private func appendAISuggestionsIfNeeded(_ text: String) {
@@ -363,8 +377,12 @@ class LauncherViewModel: ObservableObject {
         let words = lowercased.split(separator: " ")
 
         // Negative signals: single words and URLs are not AI queries
-        if words.count <= 1 { return false }
-        if isValidURL(trimmed) { return false }
+        if words.count <= 1 {
+            return false
+        }
+        if isValidURL(trimmed) {
+            return false
+        }
 
         // Starts with a question word
         let questionPrefixes = [

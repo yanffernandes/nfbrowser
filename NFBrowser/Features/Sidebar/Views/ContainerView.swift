@@ -129,7 +129,7 @@ struct ContainerView: View {
     private var pinnedTabs: [Tab] {
         return container.tabs
             .sorted(by: { $0.order > $1.order })
-            .filter { $0.type == .pinned }
+            .filter { $0.type == .pinned && $0.folder == nil }
     }
 
     private var normalTabs: [Tab] {

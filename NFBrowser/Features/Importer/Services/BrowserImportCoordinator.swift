@@ -32,8 +32,8 @@ enum BrowserImportCoordinator {
 
         var offersSignIns: Bool {
             switch kind {
-            case .arc, .safari, .file: return false
-            case .chromium, .firefox: return true
+            case .safari, .file: return false
+            case .arc, .chromium, .firefox: return true
             }
         }
     }
@@ -145,7 +145,7 @@ enum BrowserImportCoordinator {
         return await Task.detached(priority: .utility) {
             switch kind {
             case .arc:
-                return "Spaces, pins, favorites, passwords, cookies and downloads"
+                return "Spaces, tabs, folders, favorites, history, downloads, passwords and sign-ins"
             case let .chromium(browser):
                 return chromiumPreview(browser)
             case let .firefox(browser):

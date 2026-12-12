@@ -95,9 +95,9 @@ struct BrowserImportTests {
             count: 4,
             date: when
         )
-        let inserted = history.importVisits([visit], container: space)
+        let inserted = try history.importVisits([visit], container: space)
         #expect(inserted == 1)
-        let again = history.importVisits([visit], container: space)
+        let again = try history.importVisits([visit], container: space)
         #expect(again == 0)
         let stored = history.searchAll(containerId: space.id)
         #expect(stored.count == 1)

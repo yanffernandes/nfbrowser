@@ -1,5 +1,4 @@
 import AppKit
-import Security
 import SwiftData
 import SwiftUI
 
@@ -19,420 +18,130 @@ struct ArcImportController: View {
 
     private static let arcImportPreferenceKey = "Ora.ArcImport.completed.v1"
 
-    private struct ImportCounts {
-        var spaces = 0
-        var tabs = 0
-        var cookies = 0
+    typealias Choice = ChromiumBrowserImporter.Choice
+
+    private struct Counts {
         var passwords = 0
-        var duplicatePasswords = 0
-        var failedPasswords = 0
-        var passwordSaveFailureStatus: OSStatus?
+        var existingPasswords = 0
+        var history = 0
+        var websites = 0
         var downloads = 0
+        var profiles = 0
+        var notes: Set<String> = []
     }
 
-    private func importArc() {
-        progressMessage = "Reading Arc profiles…"
-        Task {
-            await performArcImport()
-        }
-    }
-
-    @MainActor
-    // swiftlint:disable:next function_body_length
-    private func performArcImport() async {
+    private func importArc(_ choice: Choice) {
         guard !ArcImportProgress.isRunning else { return }
-        if UserDefaults.standard.bool(forKey: Self.arcImportPreferenceKey) {
-            let alert = NSAlert()
-            alert.messageText = "Re-import from Arc?"
-            alert.informativeText = "NF Browser has already imported Arc data on this Mac. Would you like to re-import and update your Arc spaces, tabs, cookies, and passwords?"
-            alert.alertStyle = .informational
-            alert.addButton(withTitle: "Re-import")
-            alert.addButton(withTitle: "Cancel")
-            let response = alert.runModal()
-            if response != .alertFirstButtonReturn {
-                progressMessage = nil
-                return
-            }
-        }
-
         ArcImportProgress.isRunning = true
-        defer { ArcImportProgress.isRunning = false }
-
-        do {
-            progressMessage = "Reading Arc profiles and browser data…"
-            await Task.yield()
-            let snapshot = try await Task.detached(priority: .userInitiated) {
-                try ArcBrowserDataImporter.loadSnapshot()
-            }.value
-
-            progressMessage = "Preparing Arc spaces and tabs…"
-            await Task.yield()
-            let sidebarResult = getRoot().map(inspectItems)
-            let dataContainerID = ArcImportIdentity.stableUUID(
-                for: "com.orabrowser.app:arc-import:root"
-            )
-            var existingContainers = try tabManager.modelContext.fetch(FetchDescriptor<TabContainer>())
-            let dataContainer: TabContainer
-            if let existing = existingContainers.first(where: { $0.id == dataContainerID }) {
-                dataContainer = existing
-            } else {
-                dataContainer = TabContainer(id: dataContainerID, name: "Arc Imported")
-                tabManager.modelContext.insert(dataContainer)
-                existingContainers.append(dataContainer)
+        Task { @MainActor in
+            defer {
+                ArcImportProgress.isRunning = false
+                progressMessage = nil
             }
-            dataContainer.lastAccessedAt = .distantPast
-            try tabManager.modelContext.save()
-
-            var counts = ImportCounts()
-            if let sidebarResult {
-                progressMessage = "Importing Arc spaces and tabs…"
-                let sidebarCounts = try await importSidebar(
-                    sidebarResult,
-                    dataContainer: dataContainer,
-                    existingContainers: existingContainers
-                ) { processed, total in
-                    progressMessage = "Importing Arc tabs: \(processed.formatted()) / \(total.formatted())"
-                }
-                counts.spaces = sidebarCounts.spaces
-                counts.tabs = sidebarCounts.tabs
+            do {
+                try await importProfiles(choice)
+            } catch {
+                showAlert(
+                    title: "Arc import stopped",
+                    message: "Could not finish reading the Arc sidebar or saving the import. " +
+                        "Completed batches are safe. Check Arc's data and try again."
+                )
             }
-
-            progressMessage = "Saving Arc passwords…"
-            await Task.yield()
-            let passwordCounts = PasswordManagerService.shared.importCredentials(
-                snapshot.passwords,
-                containerID: dataContainer.id
-            )
-            counts.passwords = passwordCounts.imported
-            counts.duplicatePasswords = passwordCounts.skipped
-            counts.failedPasswords = passwordCounts.failed
-            counts.passwordSaveFailureStatus = passwordCounts.firstFailureStatus
-
-            progressMessage = "Importing Arc download history…"
-            await Task.yield()
-            counts.downloads = importDownloads(snapshot.downloads)
-            try downloadManager.modelContext.save()
-
-            counts.cookies = await importCookies(snapshot.cookies, into: dataContainer) { processed, total in
-                progressMessage = "Importing Arc cookies: \(processed.formatted()) / \(total.formatted())"
-            }
-
-            try tabManager.modelContext.save()
-            try downloadManager.modelContext.save()
-            downloadManager.refreshRecentDownloads()
-            if sidebarResult != nil {
-                UserDefaults.standard.set(true, forKey: Self.arcImportPreferenceKey)
-            }
-            progressMessage = nil
-
-            var message = """
-            Spaces and tabs: \(counts.spaces) spaces, \(counts.tabs) tabs
-            Cookies: \(counts.cookies)
-            Saved passwords: \(counts.passwords) of \(snapshot.passwords.count) readable Arc entries
-            Downloads: \(counts.downloads)
-            Arc profiles scanned: \(snapshot.profileCount)
-            """
-
-            if counts.duplicatePasswords > 0 {
-                message += "\nExisting passwords skipped: \(counts.duplicatePasswords)"
-            }
-            if counts.failedPasswords > 0 || snapshot.skippedPasswords > 0 {
-                message += "\nPasswords skipped: \(counts.failedPasswords + snapshot.skippedPasswords)"
-            }
-            if let status = counts.passwordSaveFailureStatus {
-                message += "\nPassword Keychain error code: \(status)"
-            }
-            if snapshot.skippedCookies > 0 {
-                message += "\nCookies skipped: \(snapshot.skippedCookies)"
-            }
-            if snapshot.databaseFailures > 0 {
-                message += "\nArc database files that could not be read: \(snapshot.databaseFailures)"
-            }
-            if sidebarResult == nil {
-                message += "\nArc's sidebar could not be read, so spaces and tabs were not imported. You can run the import again after fixing the sidebar reader."
-            }
-
-            message += """
-
-
-            NF Browser keeps one shared cookie store across its Spaces. When Arc had separate values for the same cookie in different profiles, NF Browser kept the active Arc profile's value. Partitioned cookies and Arc site storage, extensions, and browser-only settings cannot be moved into NF Browser.
-            """
-
-            showAlert(title: "Arc data imported", message: message)
-        } catch {
-            progressMessage = nil
-            showAlert(
-                title: "Arc import stopped",
-                message: "NF Browser couldn't finish the Arc import. Any completed batches were saved; you can run the import again and NF Browser will reuse them without duplicating tabs, passwords, or downloads."
-            )
         }
     }
 
     @MainActor
-    // swiftlint:disable:next function_body_length
-    private func importSidebar(
-        _ result: Result,
-        dataContainer: TabContainer,
-        existingContainers: [TabContainer],
-        progress: (Int, Int) -> Void
-    ) async throws -> (spaces: Int, tabs: Int) {
-        let spaces = result.cleanSpaces
-        var containers: [TabContainer] = []
-        var containersByID = Dictionary(
-            existingContainers.map { ($0.id, $0) },
-            uniquingKeysWith: { first, _ in first }
-        )
-
-        for (index, space) in spaces.enumerated() {
-            let title = displaySpaceName(space.title, index: index)
-            let spaceID = ArcImportIdentity.stableUUID(
-                for: "com.orabrowser.app:arc-import:space:\(space.sourceID)"
+    private func importProfiles(_ choice: Choice) async throws {
+        guard let arc = ChromiumBrowserImporter.browsers.first(where: { $0.name == "Arc" }) else { return }
+        progressMessage = "Matching Arc spaces…"
+        let sidebar = try ArcSidebar.load()
+        let merge = try ArcSidebarMerge(sidebar: sidebar, context: tabManager.modelContext)
+        try merge.apply(includeTabs: choice.contains(.bookmarks))
+        let profiles = ChromiumBrowserImporter.profiles(of: arc)
+        var counts = Counts()
+        for (index, folder) in profiles.enumerated() {
+            progressMessage = "Importing Arc profile \(index + 1) of \(profiles.count)…"
+            let name = folder.lastPathComponent
+            let browser = arc.only(name, named: name)
+            if choice.contains(.history) {
+                let records = await Task.detached(priority: .utility) {
+                    ArcDownloadHistory.read(at: folder.appendingPathComponent("History"))
+                }.value
+                counts.downloads += try ArcDownloadHistory.merge(records, in: downloadManager.modelContext)
+            }
+            let selected = choice.subtracting(.bookmarks)
+            guard !selected.isEmpty else { continue }
+            let batch = await Task.detached(priority: .userInitiated) {
+                ChromiumBrowserImporter.read(browser, selected)
+            }.value
+            for problem in batch.problems { counts.notes.insert(problem.message) }
+            guard !batch.history.isEmpty || !batch.logins.isEmpty || !batch.cookies.isEmpty else { continue }
+            let space = merge.addProfile(name, name: "Arc · \(name)")
+            let result = await BrowserImportCoordinator.apply(
+                batch,
+                sourceName: arc.name,
+                choice: selected,
+                activeContainer: space,
+                modelContext: tabManager.modelContext,
+                historyManager: historyManager
             )
-            let container: TabContainer
-            if let existing = containersByID[spaceID] {
-                container = existing
-            } else {
-                container = TabContainer(
-                    id: spaceID,
-                    name: title
-                )
-                tabManager.modelContext.insert(container)
-                containersByID[spaceID] = container
-            }
-            container.name = title
-            container.emoji = ""
-            container.lastAccessedAt = .distantPast
-            containers.append(container)
-        }
-
-        var existingTabsByID = Dictionary(
-            existingContainers.flatMap(\.tabs).map { ($0.id, $0) },
-            uniquingKeysWith: { first, _ in first }
-        )
-        var arcTabIDs = Set<UUID>()
-
-        func spaceIndex(for originalParentID: String) -> Int? {
-            var currentID = originalParentID
-            var visited = Set<String>()
-
-            while visited.insert(currentID).inserted {
-                if let index = spaces.firstIndex(where: { $0.containerIDs.contains(currentID) }) {
-                    return index
-                }
-                guard let parentID = result.parentIDs[currentID] else { return nil }
-                currentID = parentID
-            }
-
-            return nil
-        }
-
-        var seenTabs = Set<String>()
-        for (index, sourceTab) in result.cleanTabs.enumerated() {
-            guard seenTabs.insert(sourceTab.id).inserted else { continue }
-            guard let url = URL(string: sourceTab.urlString),
-                  ["http", "https"].contains(url.scheme?.lowercased() ?? "")
-            else {
-                continue
-            }
-
-            let importedID = ArcImportIdentity.stableUUID(
-                for: "com.orabrowser.app:arc-import:tab:\(sourceTab.id)"
-            )
-            arcTabIDs.insert(importedID)
-
-            let isFavorite = result.favs.contains(sourceTab.id) || result.favs.contains(sourceTab.parentID)
-            let destination: TabContainer
-            if isFavorite,
-               let profileDirectoryBasename = result.favoriteProfileByContainerID[sourceTab.parentID],
-               let favoriteSpaceIndex = spaces.firstIndex(where: {
-                   $0.profileDirectoryBasename == profileDirectoryBasename
-               }),
-               containers.indices.contains(favoriteSpaceIndex)
-            {
-                destination = containers[favoriteSpaceIndex]
-            } else if isFavorite {
-                // Some Arc profiles have favorites but no corresponding Arc Space in the sidebar.
-                dataContainer.name = "Other Arc favorites"
-                destination = dataContainer
-            } else if let index = spaceIndex(for: sourceTab.parentID), containers.indices.contains(index) {
-                destination = containers[index]
-            } else {
-                destination = dataContainer
-            }
-
-            if let existing = existingTabsByID[importedID] {
-                if existing.container.id != destination.id {
-                    existing.container.tabs.removeAll { $0.id == importedID }
-                    existing.container = destination
-                    destination.tabs.append(existing)
-                }
-                existing.type = isFavorite ? .fav : (existing.type == .pinned ? .pinned : .normal)
-                existing.savedURL = isFavorite ? url : nil
-                if existing.lastAccessedAt == .distantPast {
-                    existing.lastAccessedAt = Date()
-                }
-                if existing.faviconLocalFile.map({ !FileManager.default.fileExists(atPath: $0.path) }) ?? true {
-                    existing.setFavicon()
-                }
-                continue
-            }
-
-            let importedTab = Tab(
-                id: importedID,
-                url: url,
-                title: sourceTab.title,
-                container: destination,
-                type: isFavorite ? .fav : .normal,
-                order: destination.tabs.count + 1,
-                historyManager: historyManager,
-                downloadManager: downloadManager,
-                tabManager: tabManager,
-                isPrivate: false
-            )
-            importedTab.savedURL = isFavorite ? url : nil
-            importedTab.lastAccessedAt = Date()
-            tabManager.modelContext.insert(importedTab)
-            destination.tabs.append(importedTab)
-            existingTabsByID[importedID] = importedTab
-            importedTab.setFavicon()
-
-            if (index + 1).isMultiple(of: 200) {
-                try tabManager.modelContext.save()
-                progress(index + 1, result.cleanTabs.count)
-                await Task.yield()
-            }
-        }
-
-        let importedSpaceCount = containers.count + (dataContainer.tabs.isEmpty ? 0 : 1)
-        if dataContainer.tabs.isEmpty {
-            tabManager.modelContext.delete(dataContainer)
+            counts.profiles += 1
+            counts.passwords += result.passwords
+            counts.existingPasswords += result.skippedPasswords
+            counts.history += result.history
+            counts.websites += result.signedInSites
+            counts.notes.formUnion(result.notes)
+            counts.notes.formUnion(result.problems.map(\.message))
+            await Task.yield()
         }
         try tabManager.modelContext.save()
-        progress(result.cleanTabs.count, result.cleanTabs.count)
-        return (importedSpaceCount, arcTabIDs.count)
+        downloadManager.refreshRecentDownloads()
+        UserDefaults.standard.set(true, forKey: Self.arcImportPreferenceKey)
+        progressMessage = nil
+        var message = """
+        \(merge.importedTabs) tabs and \(merge.importedFolders) folders matched across \(sidebar.spaces.count) Arc spaces.
+        \(counts.history) new history entries and \(counts.downloads) new downloads.
+        \(counts.passwords) passwords added, \(counts.existingPasswords) already saved.
+        Sign-ins imported for \(counts.websites) sites across \(counts.profiles) profiles.
+        """
+        if merge.skipped > 0 { message += "\n\(merge.skipped) unsupported tabs skipped." }
+        if !counts.notes.isEmpty { message += "\n\n" + counts.notes.sorted().joined(separator: "\n") }
+        message += "\n\nArc profiles stay separate. Some sites may require another sign-in. " +
+            "Arc extensions, site storage and browser settings do not transfer."
+        showAlert(title: "Arc import complete", message: message)
     }
 
-    private func displaySpaceName(_ title: String?, index: Int) -> String {
-        let trimmedTitle = title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        let unprefixedTitle = trimmedTitle.replacingOccurrences(
-            of: "^Arc\\s*[·•-]\\s*",
-            with: "",
-            options: [.regularExpression, .caseInsensitive]
-        )
-        let normalizedTitle = unprefixedTitle
-            .folding(options: [.diacriticInsensitive, .caseInsensitive], locale: .current)
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-
-        return switch normalizedTitle.lowercased() {
-        case "konclui": "Koncluí"
-        case "xtyl": "XTYL"
-        case "newar": "Newar"
-        case "secbrain": "SecBrain"
-        case "webfi": "Webfi"
-        case "cfk": "CFK"
-        default: unprefixedTitle.isEmpty ? "Arc Space \(index + 1)" : unprefixedTitle
+    private func confirmImport() {
+        guard !ArcImportProgress.isRunning else { return }
+        let alert = NSAlert()
+        alert.messageText = "Import from Arc?"
+        alert.informativeText = "Choose what NF Browser may import into matching spaces. " +
+            "Existing tabs and passwords are kept. macOS may ask you to approve Keychain access."
+        let controls: [(String, Choice)] = [
+            ("Spaces, tabs, folders and favorites", .bookmarks),
+            ("Browsing history and downloads", .history),
+            ("Saved passwords", .passwords),
+            ("Website sign-ins", .cookies)
+        ]
+        let buttons = controls.map { title, _ in
+            let button = NSButton(checkboxWithTitle: title, target: nil, action: nil)
+            button.state = .on
+            return button
         }
-    }
-
-    /// Arc keeps one cookie jar per profile; it lands in the Space that also receives
-    /// the Arc passwords, on that Space's engine.
-    @MainActor
-    private func importCookies(
-        _ records: [ArcCookieImportRecord],
-        into container: TabContainer,
-        progress: (Int, Int) -> Void
-    ) async -> Int {
-        let profile = BrowserEngine.shared.makeProfile(
-            engineKind: container.engineKind,
-            identifier: container.id,
-            isPrivate: false
-        )
-        var importableCookies: [HTTPCookie] = []
-        var importedKeys = Set<String>()
-
-        for record in records {
-            var properties: [HTTPCookiePropertyKey: Any] = [
-                .domain: record.domain,
-                .path: record.path,
-                .name: record.name,
-                .value: record.value,
-                .version: "0"
-            ]
-            if let expiresAt = record.expiresAt {
-                properties[.expires] = expiresAt
-            } else {
-                properties[.discard] = "TRUE"
-            }
-            if record.isSecure {
-                properties[.secure] = "TRUE"
-            }
-            if record.isHTTPOnly {
-                properties[HTTPCookiePropertyKey(rawValue: "HttpOnly")] = "TRUE"
-            }
-
-            guard let cookie = HTTPCookie(properties: properties),
-                  importedKeys.insert(cookieIdentity(cookie)).inserted
-            else { continue }
-            importableCookies.append(cookie)
+        let stack = NSStackView(views: buttons)
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 8
+        stack.frame.size = stack.fittingSize
+        alert.accessoryView = stack
+        alert.addButton(withTitle: "Import")
+        alert.addButton(withTitle: "Cancel")
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        var choice: Choice = []
+        for (button, control) in zip(buttons, controls) where button.state == .on {
+            choice.insert(control.1)
         }
-
-        var importedCount = 0
-        let batchSize = 100
-        for start in stride(from: 0, to: importableCookies.count, by: batchSize) {
-            let end = min(start + batchSize, importableCookies.count)
-            importedCount += await profile.importCookies(Array(importableCookies[start ..< end]))
-            progress(end, importableCookies.count)
-            await Task.yield()
-        }
-        return importedCount
-    }
-
-    private func cookieIdentity(_ cookie: HTTPCookie) -> String {
-        "\(cookie.domain.lowercased())\u{0}\(cookie.name)\u{0}\(cookie.path)"
-    }
-
-    private func importDownloads(_ records: [ArcDownloadImportRecord]) -> Int {
-        let existing = (try? downloadManager.modelContext.fetch(FetchDescriptor<Download>())) ?? []
-        var existingKeys = Set(existing.map(downloadIdentity))
-        let arcDownloadKeys = Set(records.map {
-            "\($0.url.absoluteString)|\($0.fileName)|\($0.startedAt.timeIntervalSince1970)"
-        })
-        for record in records {
-            let key = "\(record.url.absoluteString)|\(record.fileName)|\(record.startedAt.timeIntervalSince1970)"
-            guard existingKeys.insert(key).inserted else { continue }
-
-            let download = Download(
-                originalURL: record.url,
-                fileName: record.fileName,
-                fileSize: record.fileSize,
-                downloadedBytes: record.downloadedBytes,
-                createdAt: record.startedAt
-            )
-            if !record.targetPath.isEmpty,
-               FileManager.default.fileExists(atPath: record.targetPath)
-            {
-                download.destinationURL = URL(fileURLWithPath: record.targetPath)
-            }
-            download.status = switch record.state {
-            case 1: .completed
-            case 2: .cancelled
-            default: .failed
-            }
-            if download.status == .completed {
-                download.progress = 1
-                download.displayProgress = 1
-                download.completedAt = record.completedAt
-            } else {
-                download.error = "Imported from Arc; the download did not finish there."
-            }
-
-            downloadManager.modelContext.insert(download)
-        }
-        return arcDownloadKeys.intersection(existingKeys).count
-    }
-
-    private func downloadIdentity(_ download: Download) -> String {
-        "\(download.originalURLString)|\(download.fileName)|\(download.createdAt.timeIntervalSince1970)"
+        if !choice.isEmpty { importArc(choice) }
     }
 
     private func showAlert(title: String, message: String) {
@@ -469,7 +178,11 @@ struct ArcImportController: View {
             else {
                 return
             }
-            importArc()
+            if let selected = notification.userInfo?["choice"] as? Choice {
+                importArc(selected)
+            } else {
+                confirmImport()
+            }
         }
         .onAppear {
             #if DEBUG
@@ -479,7 +192,7 @@ struct ArcImportController: View {
                     return
                 }
                 ArcImportProgress.launchRequestConsumed = true
-                importArc()
+                confirmImport()
             #endif
         }
     }

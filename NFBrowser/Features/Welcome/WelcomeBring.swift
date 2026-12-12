@@ -327,7 +327,7 @@ enum WelcomeImport {
         guard let row = gate.rows.first(where: { $0.id == id }) else { return }
         if isArc(row.source) {
             let host = window ?? NSApp.keyWindow
-            NotificationCenter.default.post(name: .importArcData, object: host)
+            NotificationCenter.default.post(name: .importArcData, object: host, userInfo: ["choice": choice(gate)])
             gate.updateRow(id) { item in
                 item.note = "Arc’s spaces, pins and favorites are coming over."
                 item.summary = BrowserImportCoordinator.Summary(source: row.source.name)

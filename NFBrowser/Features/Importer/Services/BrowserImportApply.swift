@@ -21,8 +21,12 @@ extension BrowserImportCoordinator {
             summary.bookmarks = addBookmarks(batch.bookmarks, from: sourceName, to: space, context: modelContext)
         }
         if choice.contains(.history), !batch.history.isEmpty {
-            summary.history = historyManager.importVisits(batch.history, container: home)
-            if batch.history.count >= 20000 {
+            do {
+                summary.history = try historyManager.importVisits(batch.history, container: home)
+            } catch {
+                summary.problems.append(.init(message: "Could not save browsing history.", fix: .retry))
+            }
+            if sourceName != "Arc", batch.history.count >= 20000 {
                 summary.notes.append("Only the latest 20,000 pages of history came over.")
             }
         }
@@ -39,6 +43,9 @@ extension BrowserImportCoordinator {
             let saved = PasswordManagerService.shared.importCredentials(records, containerID: home.id)
             summary.passwords = saved.imported
             summary.skippedPasswords = saved.skipped
+            if saved.failed > 0 {
+                summary.notes.append("Keychain could not save \(saved.failed) passwords.")
+            }
         }
         if choice.contains(.cookies), !batch.cookies.isEmpty {
             summary.signedInSites = await importCookies(batch.cookies, into: home)
@@ -74,9 +81,7 @@ extension BrowserImportCoordinator {
         context: ModelContext
     ) -> Int {
         var known = Set(space.tabs.map(\.id))
-        var folders: [String: Folder] = Dictionary(
-            uniqueKeysWithValues: space.folders.map { ($0.name, $0) }
-        )
+        var folders = Dictionary(space.folders.map { ($0.name, $0) }, uniquingKeysWith: { first, _ in first })
         var added = 0
         var order = (space.tabs.map(\.order).max() ?? 0) + 1
         for bookmark in bookmarks where ImportURL.shouldRecord(bookmark.url) {

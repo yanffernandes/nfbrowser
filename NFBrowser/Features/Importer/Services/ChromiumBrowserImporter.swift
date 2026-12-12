@@ -157,7 +157,10 @@ enum ChromiumBrowserImporter {
         }
         if choice.contains(.history) {
             for profile in profiles {
-                batch.history += history(at: profile.appendingPathComponent("History"))
+                batch.history += history(
+                    at: profile.appendingPathComponent("History"),
+                    limit: browser.name == "Arc" ? nil : 20000
+                )
             }
         }
         return batch
@@ -201,13 +204,13 @@ enum ChromiumBrowserImporter {
         return result
     }
 
-    static func history(at file: URL) -> [BrowserImportBatch.Visit] {
+    static func history(at file: URL, limit: Int? = 20000) -> [BrowserImportBatch.Visit] {
         guard FileManager.default.fileExists(atPath: file.path), let db = SQLiteCopyReader(file) else { return [] }
         var result: [BrowserImportBatch.Visit] = []
         let sql = """
         SELECT url, title, visit_count, last_visit_time FROM urls
-        WHERE hidden = 0 ORDER BY last_visit_time DESC LIMIT 20000
-        """
+        WHERE hidden = 0 ORDER BY last_visit_time DESC
+        """ + (limit.map { " LIMIT \(max(0, $0))" } ?? "")
         db.rows(sql) { row in
             guard let url = URL(string: row.string(0)), ImportURL.shouldRecord(url),
                   let date = ChromiumCrypto.date(row.int(3))

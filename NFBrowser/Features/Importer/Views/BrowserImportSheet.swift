@@ -87,7 +87,8 @@ struct BrowserImportSheet: View {
             Text("Import from another browser")
                 .font(.title2.weight(.semibold))
             Text(
-                "Arc keeps its spaces. Bookmarks from the others are pinned in a space of their own. Passwords, history and sign-ins go into the space you have open."
+                "Arc tabs and folders come over with Bookmarks. Arc profiles keep separate spaces. " +
+                    "For other browsers, passwords, history and sign-ins go into the current space."
             )
             .font(.callout)
             .foregroundStyle(.secondary)
@@ -178,11 +179,7 @@ struct BrowserImportSheet: View {
     }
 
     private var bringsAnything: Bool {
-        passwords || bookmarks || history || signIns || selectsArc
-    }
-
-    private var selectsArc: Bool {
-        sources.contains { selected.contains($0.id) && isArc($0) }
+        passwords || bookmarks || history || signIns
     }
 
     private func sourceRow(_ source: BrowserImportCoordinator.Source) -> some View {
@@ -242,14 +239,6 @@ struct BrowserImportSheet: View {
 
     private func runImport() async {
         let chosen = sources.filter { selected.contains($0.id) }
-        if chosen.contains(where: isArc) {
-            NotificationCenter.default.post(name: .importArcData, object: window)
-        }
-        let others = chosen.filter { !isArc($0) }
-        guard !others.isEmpty else {
-            dismiss()
-            return
-        }
         var choice: ChromiumBrowserImporter.Choice = []
         if passwords {
             choice.insert(.passwords)
@@ -262,6 +251,14 @@ struct BrowserImportSheet: View {
         }
         if signIns {
             choice.insert(.cookies)
+        }
+        if chosen.contains(where: isArc) {
+            NotificationCenter.default.post(name: .importArcData, object: window, userInfo: ["choice": choice])
+        }
+        let others = chosen.filter { !isArc($0) }
+        guard !others.isEmpty else {
+            dismiss()
+            return
         }
         var finished: [BrowserImportCoordinator.Summary] = []
         for source in others {

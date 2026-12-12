@@ -1,9 +1,6 @@
-import os.log
-import SwiftUI
+import Foundation
 
-private let logger = Logger(subsystem: "com.orabrowser.ora", category: "Importer")
-
-struct Root: Decodable {
+struct ArcRoot: Decodable {
     let sidebar: Sidebar
 }
 
@@ -60,7 +57,7 @@ struct ArcProfileReference: Decodable {
 }
 
 struct Container: Decodable {
-    let global: Global?
+    let global: EmptyPayload?
     let spaces: [SpaceItem]?
     let items: [Item]?
     let topAppsContainerIDs: [TopAppsContainerID]?
@@ -74,21 +71,21 @@ struct Container: Decodable {
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        global = try container.decodeIfPresent(Global.self, forKey: .global)
+        global = try container.decodeIfPresent(EmptyPayload.self, forKey: .global)
         spaces = try container.decodeIfPresent([SpaceItem].self, forKey: .spaces)
         items = try container.decodeIfPresent([Item].self, forKey: .items)
         topAppsContainerIDs = try container.decodeIfPresent([TopAppsContainerID].self, forKey: .topAppsContainerIDs)
     }
 }
 
-struct Global: Decodable {}
+struct EmptyPayload: Decodable {}
 
 enum SpaceItem: Decodable {
     case id(String)
     case custom(CustomInfo)
 
     struct CustomInfo: Decodable {
-        let customInfo: IconWrapper
+        let customInfo: IconWrapper?
         let title: String?
         let id: String
         let containerIDs: [String]
@@ -139,13 +136,14 @@ struct ItemObject: Decodable {
     let title: String?
     let data: ItemData?
     let parentID: String?
-    let isUnread: Bool
+    let isUnread: Bool?
     let childrenIds: [String]
 }
 
 struct ItemData: Decodable {
     let tab: TabData?
     let easel: EaselData?
+    let list: EmptyPayload?
     let itemContainer: ItemContainerData?
 }
 
@@ -194,142 +192,68 @@ struct TopAppsObject: Decodable {
     // Add more fields as needed based on actual JSON structure
 }
 
-func getRoot() -> Root? {
-    let url = URL(fileURLWithPath: NSString(string: "~/Library/Application Support/Arc/StorableSidebar.json")
-        .expandingTildeInPath
-    )
 
-    do {
-        let data = try Data(contentsOf: url)
-        return try JSONDecoder().decode(Root.self, from: data)
-    } catch {
-        logger.error("Decoding failed: \(String(describing: error), privacy: .public)")
-        return nil
+/// The paired "pinned"/"unpinned" roots represent different sections of one space.
+/// The children of a list inherit its section, even when the list is nested.
+struct ArcSidebar {
+    struct Section {
+        let rootID: String
+        let spaceID: String?
+        let profile: String?
+        let type: TabType
     }
-}
 
-struct CleanSpace {
-    var sourceID: String
-    var emoji: String?
-    var icon: String?
-    var title: String?
-    var profileDirectoryBasename: String?
-    var containerIDs: Set<String>  = []
-    var container: TabContainer?
-}
+    let spaces: [SpaceItem.CustomInfo]
+    let items: [String: ItemObject]
+    let sections: [Section]
 
-struct CleanTab {
-    var title: String
-    var urlString: String
-    var id: String
-    var parentID: String
-}
-
-struct Result {
-    var cleanSpaces: [CleanSpace]
-    var cleanTabs: [CleanTab]
-    var favs: Set<String> = []
-    var parentIDs: [String: String] = [:]
-    var favoriteProfileByContainerID: [String: String] = [:]
-}
-
-func inspectItems(_ root: Root) -> Result {
-    var cleanSpaces: [CleanSpace] = []
-    var cleanTabs: [CleanTab] = []
-    var topIds: [String] = []
-    var parentIDs: [String: String] = [:]
-    var favoriteProfileByContainerID: [String: String] = [:]
-
-    for container in root.sidebar.containers {
-        if let spaces = container.spaces {
-            for item in spaces {
-                switch item {
-                case let .custom(customInfo):
-                    var cleanSpace = CleanSpace(
-                        sourceID: customInfo.id,
-                        emoji: customInfo.customInfo.iconType.emoji_v2,
-                        icon: customInfo.customInfo.iconType.icon,
-                        title: customInfo.title,
-                        profileDirectoryBasename: customInfo.profile?.directoryBasename,
-                        containerIDs: []
-                    )
-                    for cid in customInfo.containerIDs {
-                        cleanSpace.containerIDs
-                            .insert(cid)
-                    }
-                    cleanSpace.containerIDs
-                        .insert(customInfo.id)
-
-                    cleanSpaces.append(cleanSpace)
-                case let .id(id):
-                    logger.debug("Space ID: \(id)")
-                }
-            }
-        } else {
-            logger.debug("No spaces")
+    init(data: Data) throws {
+        let groups = try JSONDecoder().decode(ArcRoot.self, from: data).sidebar.containers
+        let spaces = groups.flatMap { $0.spaces ?? [] }.compactMap { item -> SpaceItem.CustomInfo? in
+            guard case let .custom(info) = item else { return nil }
+            return info
         }
-
-        // Inspect items with detailed output
-        if let items = container.items {
-            var idCount = 0
-            var objectCount = 0
-            for (itemIndex, item) in items.enumerated() {
-                logger.debug("Item \(itemIndex + 1):")
-                switch item {
-                case let .id(id):
-                    idCount += 1
-                    logger.debug("ID: \(id)")
-                case let .object(itemObject):
-                    objectCount += 1
-                    if let parentID = itemObject.parentID {
-                        parentIDs[itemObject.id] = parentID
-                    }
-
-                    if let data = itemObject.data {
-                        if let profileDirectoryBasename = data.itemContainer?.containerType?.topApps?
-                            .directoryBasename
-                        {
-                            favoriteProfileByContainerID[itemObject.id] = profileDirectoryBasename
-                        }
-                        if let tab = data.tab {
-                            if let parentID = itemObject.parentID, let urlString = tab.savedURL {
-                                cleanTabs.append(
-                                    CleanTab(
-                                        title: tab.savedTitle ?? "New Tab",
-                                        urlString: urlString,
-                                        id: itemObject.id,
-                                        parentID: parentID
-                                    )
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-            logger.debug("    Total: \(idCount) IDs, \(objectCount) objects")
+        let objects = groups.flatMap { $0.items ?? [] }.compactMap { item -> ItemObject? in
+            guard case let .object(object) = item else { return nil }
+            return object
         }
-
-        // Inspect topAppsContainerIDs
-        if let topApps = container.topAppsContainerIDs {
-            for topApp in topApps {
-                switch topApp {
-                case let .id(id):
-                    topIds.append(id)
-                case let .object(obj):
-                    logger.debug("TopApp Object: id=\(obj.id ?? "n/a")")
+        self.spaces = spaces
+        items = Dictionary(objects.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        var sections: [Section] = []
+        for space in spaces {
+            var type: TabType = .normal
+            for name in space.containerIDs {
+                switch name {
+                case "pinned": type = .pinned
+                case "unpinned": type = .normal
+                default:
+                    sections.append(Section(
+                        rootID: name, spaceID: space.id, profile: space.profile?.directoryBasename, type: type
+                    ))
+                    type = .normal
                 }
             }
         }
-    }
-    var result = Result(
-        cleanSpaces: cleanSpaces,
-        cleanTabs: cleanTabs,
-        parentIDs: parentIDs,
-        favoriteProfileByContainerID: favoriteProfileByContainerID
-    )
-    for tid in topIds {
-        result.favs.insert(tid)
+        let favorites = Set(groups.flatMap { $0.topAppsContainerIDs ?? [] }.compactMap { entry -> String? in
+            if case let .id(value) = entry { return value }
+            return nil
+        })
+        for object in objects {
+            let top = object.data?.itemContainer?.containerType?.topApps
+            guard top != nil || favorites.contains(object.id) else { continue }
+            sections.append(Section(
+                rootID: object.id, spaceID: nil, profile: top?.directoryBasename, type: .fav
+            ))
+        }
+        self.sections = sections
     }
 
-    return result
+    static func load() throws -> ArcSidebar {
+        let url = BrowserDataFolders.applicationSupport.appendingPathComponent("Arc/StorableSidebar.json")
+        return try ArcSidebar(data: Data(contentsOf: url))
+    }
+
+    static func identifier(_ component: String) -> UUID {
+        ArcImportIdentity.stableUUID(for: "com.orabrowser.app:arc-import:\(component)")
+    }
 }

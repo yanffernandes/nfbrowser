@@ -63,20 +63,20 @@ class HistoryManager: ObservableObject {
     }
 
     /// Pages brought over from another browser. A URL already in this space stays, unless the imported visit is newer.
-    func importVisits(_ visits: [BrowserImportBatch.Visit], container: TabContainer) -> Int {
+    func importVisits(_ visits: [BrowserImportBatch.Visit], container: TabContainer) throws -> Int {
         let containerId = container.id
-        let existing = (try? modelContext.fetch(
+        let existing = try modelContext.fetch(
             FetchDescriptor<History>(predicate: #Predicate { $0.container?.id == containerId })
-        )) ?? []
+        )
         var byURL = Dictionary(existing.map { ($0.urlString, $0) }, uniquingKeysWith: { first, _ in first })
-        var inserted = 0
+        var inserted: [History] = []
 
         for visit in visits where ImportURL.shouldRecord(visit.url) {
             let key = visit.url.absoluteString
             if let current = byURL[key] {
+                if visit.count > current.visitCount { current.visitCount = visit.count }
                 guard visit.date > current.lastAccessedAt else { continue }
                 current.lastAccessedAt = visit.date
-                current.visitCount = max(current.visitCount, visit.count)
                 if !visit.title.isEmpty {
                     current.title = visit.title
                 }
@@ -93,46 +93,65 @@ class HistoryManager: ObservableObject {
                 createdAt: visit.date,
                 lastAccessedAt: visit.date,
                 visitCount: max(visit.count, 1),
-                container: container
+                container: nil
             )
             modelContext.insert(entry)
             byURL[key] = entry
-            inserted += 1
+            inserted.append(entry)
         }
 
-        try? modelContext.save()
+        // Update the inverse relationship once. Appending through each row rebuilds
+        // the space's full history array for every visit in a large import.
+        if !inserted.isEmpty { container.history.append(contentsOf: inserted) }
+        try modelContext.save()
         historyRevision += 1
-        return inserted
+        return inserted.count
     }
 
     func search(_ text: String, activeContainerId: UUID) -> [History] {
         searchAll(text, containerId: activeContainerId)
     }
 
-    func searchAll(_ text: String = "", containerId: UUID? = nil) -> [History] {
-        let trimmedText = text.trimmingCharacters(in: .whitespaces)
-        let descriptor = if let containerId {
-            FetchDescriptor<History>(
-                predicate: #Predicate { $0.container?.id == containerId },
-                sortBy: [SortDescriptor(\.lastAccessedAt, order: .reverse)]
-            )
-        } else {
-            FetchDescriptor<History>(
-                sortBy: [SortDescriptor(\.lastAccessedAt, order: .reverse)]
-            )
+    private nonisolated static func matches(
+        _ text: String, containerId: UUID?, limit: Int? = nil
+    ) -> FetchDescriptor<History> {
+        let query = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        var descriptor = FetchDescriptor<History>(sortBy: [SortDescriptor(\.lastAccessedAt, order: .reverse)])
+        if let containerId {
+            if query.isEmpty {
+                descriptor.predicate = #Predicate { $0.container?.id == containerId }
+            } else {
+                descriptor.predicate = #Predicate { entry in
+                    entry.container?.id == containerId &&
+                        (entry.urlString.localizedStandardContains(query) || entry.title.localizedStandardContains(query))
+                }
+            }
+        } else if !query.isEmpty {
+            descriptor.predicate = #Predicate {
+                $0.urlString.localizedStandardContains(query) || $0.title.localizedStandardContains(query)
+            }
         }
+        descriptor.fetchLimit = limit
+        return descriptor
+    }
 
+    /// Search in a background context. Only persistent IDs cross context boundaries.
+    func page(_ text: String, containerId: UUID?, limit: Int) async throws -> [History] {
+        guard limit > 0 else { return [] }
+        let store = modelContainer
+        let ids = try await Task.detached(priority: .userInitiated) {
+            let context = ModelContext(store)
+            var request = Self.matches(text, containerId: containerId, limit: limit)
+            request.includePendingChanges = false
+            return try context.fetchIdentifiers(request)
+        }.value
+        try Task.checkCancellation()
+        return ids.compactMap { modelContext.model(for: $0) as? History }
+    }
+
+    func searchAll(_ text: String = "", containerId: UUID? = nil) -> [History] {
         do {
-            let histories = try modelContext.fetch(descriptor)
-
-            guard !trimmedText.isEmpty else {
-                return histories
-            }
-
-            return histories.filter { history in
-                history.urlString.localizedStandardContains(trimmedText) ||
-                    history.title.localizedStandardContains(trimmedText)
-            }
+            return try modelContext.fetch(Self.matches(text, containerId: containerId))
         } catch {
             logger.error("Error fetching history: \(String(describing: error), privacy: .public)")
             return []
