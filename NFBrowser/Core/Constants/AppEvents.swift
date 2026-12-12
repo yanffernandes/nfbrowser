@@ -43,7 +43,4 @@ extension Notification.Name {
     static let toggleMultiDeviceGrid = Notification.Name("ToggleMultiDeviceGrid")
     static let toggleCrossEngine = Notification.Name("ToggleCrossEngine")
     static let captureQAScreenshot = Notification.Name("CaptureQAScreenshot")
-
-    /// App lifecycle
-    static let quitRequested = Notification.Name("QuitRequested")
 }

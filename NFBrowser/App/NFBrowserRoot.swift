@@ -13,7 +13,6 @@ final class PrivacyMode: ObservableObject {
 
 struct NFBrowserRoot: View {
     @StateObject private var profile: BrowserProfile
-    @State private var window: NSWindow?
     private let isPrivate: Bool
 
     init(isPrivate: Bool = false) {
@@ -35,12 +34,6 @@ struct NFBrowserRoot: View {
             } actions: {
                 Button("Try Again") { profile.open() }
                 Button("Quit NFBrowser") { NSApp.terminate(nil) }
-            }
-            .background(WindowReader(window: $window))
-            .onReceive(NotificationCenter.default.publisher(for: .quitRequested)) { note in
-                if let window, note.object as? NSWindow === window {
-                    NSApp.reply(toApplicationShouldTerminate: true)
-                }
             }
         }
     }
@@ -180,7 +173,18 @@ private struct BrowserSessionView: View {
             }
             .withTheme()
             .enableInjection()
+            .onChange(of: window, initial: true) { previous, current in
+                if let previous {
+                    BrowserWindowRegistry.shared.unregister(previous)
+                }
+                if let current {
+                    BrowserWindowRegistry.shared.register(dialogManager, for: current)
+                }
+            }
             .onDisappear {
+                if let window {
+                    BrowserWindowRegistry.shared.unregister(window)
+                }
                 // A private window's Chromium profiles live in memory; release them with it.
                 guard privacyMode.isPrivate else { return }
                 let containerIDs = (try? tabContext.fetch(FetchDescriptor<TabContainer>()))?.map(\.id) ?? []
@@ -241,24 +245,6 @@ private struct BrowserSessionView: View {
                         }
                     }
                     return false
-                }
-
-                // Cmd+Q quit confirmation
-                NotificationCenter.default.addObserver(forName: .quitRequested, object: nil, queue: .main) { note in
-                    guard note.object as? NSWindow === window ?? NSApp.keyWindow else { return }
-                    guard window != nil else {
-                        NSApp.reply(toApplicationShouldTerminate: true)
-                        return
-                    }
-                    dialogManager.confirm(
-                        title: "Quit NF Browser?",
-                        message: "Are you sure you want to quit?",
-                        iconImage: Image("NFLabColorLogo"),
-                        confirmLabel: "Quit",
-                        variant: .destructive,
-                        onConfirm: { NSApp.reply(toApplicationShouldTerminate: true) },
-                        onCancel: { NSApp.reply(toApplicationShouldTerminate: false) }
-                    )
                 }
 
                 if SettingsStore.shared.autoUpdateEnabled {

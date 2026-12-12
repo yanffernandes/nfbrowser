@@ -3,6 +3,37 @@ import Foundation
 import SwiftData
 import SwiftUI
 
+@MainActor
+final class BrowserWindowRegistry {
+    static let shared = BrowserWindowRegistry()
+    private let managers = NSMapTable<NSWindow, DialogManager>.weakToWeakObjects()
+
+    func register(_ manager: DialogManager, for window: NSWindow) {
+        managers.setObject(manager, forKey: window)
+    }
+
+    func unregister(_ window: NSWindow) {
+        managers.removeObject(forKey: window)
+    }
+
+    func frontBrowser(in windows: [NSWindow]) -> NSWindow? {
+        windows.first { managers.object(forKey: $0) != nil }
+    }
+
+    /// Settings and utility windows have no browser dialog host to answer a deferred quit.
+    func requestQuit(
+        in windows: [NSWindow],
+        present: (NSWindow, DialogManager) -> Void
+    ) -> NSApplication.TerminateReply {
+        guard let window = frontBrowser(in: windows), let manager = managers.object(forKey: window) else {
+            return .terminateNow
+        }
+        present(window, manager)
+        return .terminateLater
+    }
+}
+
+@MainActor
 class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Disable automatic window tabbing for all NSWindow instances
@@ -20,32 +51,42 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        let targetWindow = NSApp.keyWindow ?? NSApp.windows.first(where: { $0.isVisible })
-        guard let targetWindow else { return .terminateNow }
-        NotificationCenter.default.post(name: .quitRequested, object: targetWindow)
-        return .terminateLater
+        BrowserWindowRegistry.shared.requestQuit(in: sender.orderedWindows.filter(\.isVisible)) { window, dialogs in
+            window.makeKeyAndOrderFront(nil)
+            dialogs.confirm(
+                title: "Quit NF Browser?",
+                message: "Are you sure you want to quit?",
+                iconImage: Image("NFLabColorLogo"),
+                confirmLabel: "Quit",
+                variant: .destructive,
+                onConfirm: { sender.reply(toApplicationShouldTerminate: true) },
+                onCancel: { sender.reply(toApplicationShouldTerminate: false) }
+            )
+        }
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
         handleIncomingURLs(urls)
     }
 
-    func getWindow() -> NSWindow? {
-        if let key = NSApp.keyWindow {
-            return key
+    func getWindow() -> NSWindow {
+        let windows = NSApp.orderedWindows + NSApp.windows.filter(\.isMiniaturized)
+        if let browser = BrowserWindowRegistry.shared.frontBrowser(in: windows) {
+            return browser
         }
-        if let visible = NSApp.windows.first(where: { $0.isVisible }) {
-            return visible
+        // A window can receive its first link before SwiftUI has registered the dialog host.
+        if let opening = windows.first(where: { $0.identifier?.rawValue.hasPrefix("normal-") == true }) {
+            return opening
         }
-        if let any = NSApp.windows.first {
-            any.makeKeyAndOrderFront(nil)
-            return any
-        }
-        return WindowFactory.makeMainWindow(rootView: NFBrowserRoot())
+        return WindowFactory.makeMainWindow(rootView: NFBrowserRoot().environmentObject(DefaultBrowserManager.shared))
     }
 
     func handleIncomingURLs(_ urls: [URL]) {
-        let window = getWindow()!
+        let window = getWindow()
+        if window.isMiniaturized {
+            window.deminiaturize(nil)
+        }
+        window.makeKeyAndOrderFront(nil)
         for url in urls {
             let userInfo: [AnyHashable: Any] = ["url": url]
             DispatchQueue.main.async {
