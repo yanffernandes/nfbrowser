@@ -98,22 +98,26 @@ final class UpdateService: ObservableObject {
                 let published = try await probe()
                 guard !Task.isCancelled, let self else { return }
                 guard published else { return finish(.unpublished) }
-                if let manualReleasePage {
-                    let page = try await manualReleasePage()
-                    guard !Task.isCancelled else { return }
-                    checkTask = nil
-                    return showManualRelease(at: page)
-                }
-                checkTask = nil
-                do {
-                    try driver.startCheck()
-                } catch {
-                    fail(SparkleUpdateDriver.message(for: error as NSError))
-                }
+                try await checkPublishedRelease()
             } catch {
                 guard !Task.isCancelled else { return }
                 self?.fail("Couldn’t reach the update service. Check your connection and try again.")
             }
+        }
+    }
+
+    private func checkPublishedRelease() async throws {
+        if let manualReleasePage {
+            let page = try await manualReleasePage()
+            try Task.checkCancellation()
+            checkTask = nil
+            return showManualRelease(at: page)
+        }
+        checkTask = nil
+        do {
+            try driver.startCheck()
+        } catch {
+            fail(SparkleUpdateDriver.message(for: error as NSError))
         }
     }
 

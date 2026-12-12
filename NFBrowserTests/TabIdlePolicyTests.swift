@@ -128,8 +128,11 @@ struct TabIdlePolicyTests {
         let ids = Set([pin.id, favorite.id])
         let original = try #require(pin.browserPage as? IdleTestPage)
         original.deferMediaClose = true
+        owner.activeTab = pin
         owner.closeTab(tab: pin)
+        #expect(owner.activeTab?.id == favorite.id)
         owner.closeTab(tab: favorite)
+        #expect(owner.activeTab == nil)
         #expect(!pin.isWebViewReady)
         #expect(!favorite.isWebViewReady)
         #expect(pin.isManuallySuspended)

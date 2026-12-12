@@ -65,11 +65,9 @@ struct GeneralSettingsView: View {
                         .frame(width: 120)
                     }
 
-                    Text(
-                        "Suspending frees memory and keeps the tab. Removing closes it. Spaces can have their own removal time."
-                    )
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    Text("Suspending keeps tabs. Removing closes them. Spaces can also set a removal time.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
 
                     HStack {
                         Text("Max recent tabs:")

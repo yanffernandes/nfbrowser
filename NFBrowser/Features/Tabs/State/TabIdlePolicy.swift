@@ -3,6 +3,7 @@ import SwiftData
 
 /// A space can request earlier removal. Suspending a page never removes its sidebar entry.
 struct TabIdlePolicy {
+    private typealias Page = (owner: TabManager, tab: Tab)
     static let never: TimeInterval = 365 * 24 * 60 * 60
     let suspendAfter: TimeInterval
     let removeAfter: TimeInterval
@@ -15,7 +16,7 @@ struct TabIdlePolicy {
 
         // Windows have independent contexts and page objects, even for the same persistent tab.
         var busy = Set<UUID>()
-        var copies: [UUID: [(owner: TabManager, tab: Tab)]] = [:]
+        var copies: [UUID: [Page]] = [:]
         var timeouts: [UUID: TimeInterval] = [:]
         for window in windows {
             for case let tab? in [window.activeTab, window.splitTab, window.peekTab] {
@@ -37,24 +38,29 @@ struct TabIdlePolicy {
         }
 
         for (id, pages) in copies where !busy.contains(id) {
-            guard let newest = pages.max(by: {
-                ($0.tab.lastAccessedAt ?? $0.tab.createdAt) < ($1.tab.lastAccessedAt ?? $1.tab.createdAt)
-            }) else { continue }
-            let tab = newest.tab
-            let idle = now.timeIntervalSince(tab.lastAccessedAt ?? tab.createdAt)
-            let expiredGlobally = removeAfter < Self.never && idle >= removeAfter
-            let expiredInSpace = idle >= (timeouts[tab.container.id] ?? .infinity)
-            if expiredGlobally || expiredInSpace, pages.allSatisfy({ $0.tab.lastAccessedAt != nil }) {
-                for other in pages where other.tab !== tab {
-                    other.tab.destroyWebView()
-                    other.owner.mediaController.removeSession(for: id)
-                }
-                newest.owner.closeTab(tab: tab, shouldTrackForRestore: !expiredGlobally)
-            } else if suspendAfter < Self.never, idle >= suspendAfter {
-                for page in pages where page.tab.isWebViewReady {
-                    page.tab.destroyWebView()
-                    page.owner.mediaController.removeSession(for: id)
-                }
+            maintain(pages, at: now, timeouts: timeouts)
+        }
+    }
+
+    @MainActor
+    private func maintain(_ pages: [Page], at now: Date, timeouts: [UUID: TimeInterval]) {
+        guard let newest = pages.max(by: {
+            ($0.tab.lastAccessedAt ?? $0.tab.createdAt) < ($1.tab.lastAccessedAt ?? $1.tab.createdAt)
+        }) else { return }
+        let tab = newest.tab
+        let idle = now.timeIntervalSince(tab.lastAccessedAt ?? tab.createdAt)
+        let expiredGlobally = removeAfter < Self.never && idle >= removeAfter
+        let expiredInSpace = idle >= (timeouts[tab.container.id] ?? .infinity)
+        if expiredGlobally || expiredInSpace, pages.allSatisfy({ $0.tab.lastAccessedAt != nil }) {
+            for other in pages where other.tab !== tab {
+                other.tab.destroyWebView()
+                other.owner.mediaController.removeSession(for: tab.id)
+            }
+            newest.owner.closeTab(tab: tab, shouldTrackForRestore: !expiredGlobally)
+        } else if suspendAfter < Self.never, idle >= suspendAfter {
+            for page in pages where page.tab.isWebViewReady {
+                page.tab.destroyWebView()
+                page.owner.mediaController.removeSession(for: tab.id)
             }
         }
     }

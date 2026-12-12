@@ -370,14 +370,12 @@ extension TabManager {
     func closeTab(tab: Tab, shouldTrackForRestore: Bool = true) {
         // If the closed tab was active, select another tab
         if self.activeTab?.id == tab.id {
-            if let nextTab = tab.container.tabs
-                .filter({ $0.id != tab.id && $0.isWebViewReady })
-                .sorted(by: { $0.lastAccessedAt ?? Date.distantPast > $1.lastAccessedAt ?? Date.distantPast })
-                .first
-            {
-                self.activateTab(nextTab)
-            } else if let nextAnyTab = tab.container.tabs.first(where: { $0.id != tab.id }) {
-                self.activateTab(nextAnyTab)
+            let candidates = tab.container.tabs.filter { $0.id != tab.id && !$0.isManuallySuspended }
+            let next = candidates.filter(\.isWebViewReady).max {
+                ($0.lastAccessedAt ?? .distantPast) < ($1.lastAccessedAt ?? .distantPast)
+            }
+            if let nextTab = next ?? candidates.first {
+                activateTab(nextTab)
             } else {
                 self.activeTab = nil
             }
