@@ -1,34 +1,20 @@
-# NF Browser Roadmap
+# NFBrowser roadmap
 
-NF Browser is an experimental NFLab project in active development. This roadmap describes product direction and is not an exhaustive issue tracker.
+## Available today
 
-## Available Today
+- Vertical tabs, favorites, pinned folders, tab switching, session restore and private windows
+- Spaces with separate site storage and a choice of WebKit or Chromium
+- Split View, Peek, picture in picture, downloads and searchable history
+- Imports from Arc and other browsers, with optional sign-ins and password import
+- An integrated terminal for local AI agents, developer tools and viewport previews
 
-- Spaces, tab pinning and reordering, floating tab switching, and inactive tab cleanup
-- Vertical tabs, picture in picture, settings
-- Session restore, private browsing, and iCloud Keychain password autofill
-- Import from Arc, Chrome, Dia, Edge, Brave, Vivaldi, Opera, Firefox, Zen, Safari, and password CSV files
-- Browser Agent terminal with a local browser-control skill
-- Developer tools and keyboard shortcuts for core browsing workflows
+## Up next
 
-## Near-Term Priorities
+- Improve the experience of switching spaces during a drag, a resize or a large import.
+- Improve download recovery and explain which browser data can transfer between engines.
+- Test more sites with extensions and site permissions. Explore passkeys and web notifications.
+- Prepare a signed and notarized Mac distribution with a tested update path.
 
-- Split-view and preview-oriented browsing workflows
-- Download experience improvements
-- Passkeys, site permissions, and stronger privacy controls
-- Folders
-- Browser extension support in beta
-- Web notifications
-- History
+## How to help
 
-## Longer-Term Direction
-
-- A broader extensions ecosystem
-- More interface polish and personalization options
-- Continued stability and performance work across the core browsing experience
-
-## Feedback
-
-For project information, visit [NFLab · No Filter Lab](https://nflab.org/). For contribution workflow details, see [CONTRIBUTING.md](./CONTRIBUTING.md).
-
-_Last updated: October 2026_
+[Choose a starter issue](https://github.com/yanffernandes/nfbrowser/contribute) or [describe a workflow that breaks](https://github.com/yanffernandes/nfbrowser/issues/new/choose). See [CONTRIBUTING.md](CONTRIBUTING.md) for setup and review expectations.

@@ -5,14 +5,14 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for taking the time to report a bug!  
-        Please fill out the details below as clearly as possible.
+        Use example sites and a test account when possible. Remove names, private URLs, cookies, tokens and passwords from attachments and logs.
+        Report vulnerabilities through [private security reporting](https://github.com/yanffernandes/nfbrowser/security/advisories/new).
 
   - type: input
     id: os-version
     attributes:
       label: macOS Version
-      placeholder: e.g., macOS Sequoia 15.0
+      placeholder: e.g., macOS 15.4
     validations:
       required: true
 
@@ -20,7 +20,19 @@ body:
     id: nf-browser-version
     attributes:
       label: NF Browser Version
-      placeholder: e.g., 0.2.7
+      placeholder: e.g., 0.2.14 (105)
+    validations:
+      required: true
+
+  - type: dropdown
+    id: browser-engine
+    attributes:
+      label: Browser engine
+      options:
+        - WebKit
+        - Chromium
+        - Both
+        - Unsure or unrelated to page rendering
     validations:
       required: true
 

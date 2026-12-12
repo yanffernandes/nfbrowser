@@ -1,87 +1,71 @@
-# Contributing to NF Browser
+# Contributing to NFBrowser
 
-NF Browser is an experimental NFLab project based on the Ora Browser codebase. This guide covers the local development workflow.
+A useful first contribution can be a reproducible bug report, a test, a clearer setup step or a small fix. Browse [good first issues](https://github.com/yanffernandes/nfbrowser/contribute) and check for existing pull requests. For larger changes, open an issue to discuss the behavior and scope first.
 
-## Before You Start
+## Build on a Mac
 
-- Search existing issues and pull requests before starting work.
-- For large features, architecture changes, or user-facing behavior changes, open an issue first so the approach can be discussed.
-- Keep pull requests focused. Small, reviewable changes move faster than broad refactors.
+The deployment target is **macOS 15.4+**. Building requires full Xcode with a macOS 26 SDK. CI uses Xcode 26.6. We also tested Xcode 27.2 on macOS 26.6.2 with Apple Silicon. The Xcode version you choose can require a newer macOS than the app itself.
 
-## Development Setup
-
-### Requirements
-
-- macOS 15 or later
-- Xcode 15 or later
-- Homebrew
-
-### Getting Started
-
-From an NF Browser checkout, run:
+1. Fork [the repository](https://github.com/yanffernandes/nfbrowser/fork) if you plan to send a pull request. Clone your fork and create a branch.
+2. Install Xcode, launch it once and finish the first-run setup. Install [Homebrew](https://brew.sh/) if CMake, Ninja or Lefthook are missing.
+3. From the checkout, run the following commands.
 
 ```bash
 ./scripts/setup.sh
-open Ora.xcodeproj
+./scripts/check.sh
+./scripts/test.sh
+open NFBrowser.xcodeproj
 ```
 
-The setup script installs required tooling, installs git hooks, and generates the Xcode project. The generated app is named `NF Browser.app`.
+Choose **NFBrowser → My Mac**. Debug builds use local signing. You can build and test without an Apple developer team, release credentials or an installed copy of NFBrowser.
 
-If you change project configuration, edit `project.yml` and regenerate the project with:
+Setup prepares the Chromium Embedded Framework (CEF), compiles its C++ wrapper and generates the Xcode project. It uses matching local tools or downloads checksum-verified releases into `.build/tools`. In a local Git checkout it installs Lefthook hooks. An extracted source archive works without Git hooks.
+
+## Run the same checks as CI
+
+| Goal | Command |
+| --- | --- |
+| Check formatting and lint without rewriting files | `./scripts/check.sh` |
+| Apply formatting to a file | `./scripts/tool.sh swiftformat path/to/File.swift` |
+| Compile without installing | `./scripts/xcbuild-debug.sh` |
+| Build the app and run hosted tests | `./scripts/test.sh` |
+| Regenerate Xcode after changing files or `project.yml` | `./scripts/generate-project.sh` |
+
+`./scripts/test.sh` sets `TEST_RUNNER_CFFIXED_USER_HOME` to a new temporary directory and removes it on exit. It runs `NFBrowserTests`, including the space-switching regression tests. It leaves `/Applications/NFBrowser.app` alone. To test with a fresh build cache, set `NFBROWSER_DERIVED_DATA` to an empty directory. Use `NFBROWSER_JOBS=2` on a memory-constrained Mac.
+
+New files belong in the appropriate directory under `NFBrowser/` or `NFBrowserTests/`. The generated Xcode project is ignored. The tracked `Package.resolved` supplies the dependency graph. When updating a package, review the regenerated pins in `NFBrowser.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved` and copy the reviewed file to the repository root before running the generation script again.
+
+### If the build stops
+
+| Message or symptom | What to check |
+| --- | --- |
+| Command Line Tools selected, missing SDK | In Xcode → Settings → Locations, select the full Xcode app. Check `xcodebuild -version`. |
+| `SwiftTermBuildInfoPlugin` requires approval | Review the plugin in the pinned SwiftTerm package and approve it in Xcode. The project scripts skip interactive validation only for their own `xcodebuild` process and require the checked-in package versions. Review changes to pins, plugins and scripts before running an unfamiliar branch. |
+| Signing requires a development team | Select Debug and My Mac, regenerate the project and run `./scripts/test.sh`. Release signing is separate. |
+| Missing CEF framework or wrapper | Check `cmake --version` and `ninja --version`. Run `./scripts/setup-cef.sh --force` to rebuild the local CEF directory. |
+| A tool download fails verification | Check connectivity and the release version in `scripts/tool.sh`. Avoid bypassing the checksum. |
+
+For a Chromium smoke test, first build the Debug app with `./scripts/xcbuild-debug.sh`. Run the executable in a disposable profile and inspect `report.json` in the printed directory.
 
 ```bash
-xcodegen
+smoke="$(mktemp -d)"
+mkdir -p "$smoke/home" "$smoke/result"
+CFFIXED_USER_HOME="$smoke/home" \
+  .build/DerivedData/Build/Products/Debug/NFBrowser.app/Contents/MacOS/NFBrowser \
+  --chromium-smoke-test "$smoke/result"
+echo "$smoke/result/report.json"
 ```
 
-## Development Workflow
+## Send a pull request
 
-1. Create a branch from `main`.
-2. Make focused changes that follow the existing SwiftUI, AppKit, and WebKit patterns in the codebase.
-3. Commit using conventional commit messages.
-4. Open a pull request with a clear description of the change and its motivation.
+- Describe the problem, link the issue and explain how you verified the change. Keep unrelated formatting in a separate commit.
+- Include a regression test for behavior changes. Use synthetic profiles and temporary files. For interface changes, include a short recording or screenshot with private data removed.
+- Run both checks above. A local pre-commit hook formats and lints staged Swift files. Pre-push builds the app. GitHub runs the formatting and lint job and the build and test job on macOS.
+- Disclose AI assistance for code, documentation, commits and review text. Review and take responsibility for everything submitted.
+- Follow the [code of conduct](CODE_OF_CONDUCT.md). Read [SECURITY.md](SECURITY.md) before sharing logs. Use [private reporting](https://github.com/yanffernandes/nfbrowser/security/advisories/new) for vulnerabilities.
 
-## Code Quality
+## Update a local installation
 
-- `lefthook` installs the project hooks during setup.
-- Pre-commit hooks run `swiftformat` and `swiftlint` on staged Swift files.
-- Pre-push runs a debug build through `./scripts/xcbuild-debug.sh`.
-- Prefer existing patterns and project structure over introducing new abstractions without a clear need.
-- Chromium code lives in `NFBrowser/Core/BrowserEngine/Chromium` (Objective-C++ bridge in `Bridge/`) and `ChromiumHelper/`; run `./scripts/setup-cef.sh` once before building.
-- The current deployment target is macOS 15. Use availability checks if a change depends on newer APIs.
-- Use the project logger instead of `print`.
+Installation is optional. Save your work and quit NFBrowser normally. If you are using a clean checkout of `main`, run `git pull --ff-only`. If you downloaded a release archive, unpack the next version in a fresh directory instead. Run setup, checks and tests again, then run `./scripts/install.sh --launch` to replace `/Applications/NFBrowser.app`.
 
-You can run the main checks manually:
-
-```bash
-swiftformat . --quiet
-swiftlint lint --fix
-./scripts/xcbuild-debug.sh
-TEST_RUNNER_CFFIXED_USER_HOME=$(mktemp -d) xcodebuild test -scheme NFBrowser -destination "platform=macOS" -only-testing:NFBrowserTests
-```
-
-You can also run tests in Xcode with `Product > Test`.
-
-## Pull Requests
-
-Before opening a pull request, make sure the change builds cleanly and includes tests when behavior changes or new functionality is added.
-
-Each pull request should:
-
-- explain what changed and why
-- reference related issues when applicable
-- include screenshots or recordings for UI changes
-- stay scoped to a single change where possible
-
-## AI Assistance
-
-If you use AI assistance for code generation, documentation, issue comments, or pull request content, disclose that use and describe the extent of the assistance. Contributors are still expected to understand and stand behind the submitted work.
-
-## Security and Conduct
-
-- Never commit secrets, signing keys, or other sensitive data.
-- Review [SECURITY.md](SECURITY.md) for security-specific guidance.
-- Follow the standards in [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
-
-## Questions
-
-If you are unsure whether a change is a good fit, open an issue before investing significant time. For project information, visit [NFLab](https://nflab.org/).
+The installer checks the new bundle and keeps the previous app under `~/Library/Application Support/NFBrowser Backups/`. To revert the app, quit it, move the current bundle aside and copy the saved `NFBrowser.app.previous` back as `/Applications/NFBrowser.app`. Back up your profile separately before changing versions. An app backup contains only the executable bundle.

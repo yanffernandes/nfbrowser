@@ -1,68 +1,51 @@
 <div align="center">
-  <img width="128" height="128" src="/assets/icon.png" alt="NFBrowser icon by NFLab">
+  <img width="92" height="92" src="assets/icon.png" alt="">
   <h1>NFBrowser</h1>
-  <p>A fast, fluid, native dual-engine browser for macOS with AI Agent capabilities by <a href="https://nflab.org/">NFLab · No Filter Lab</a>.</p>
+  <p>A native macOS browser with vertical tabs, isolated spaces and a terminal for AI agents.</p>
+  <p><a href="https://browser.nflab.org/">Website</a> · <a href="#try-it-on-your-mac">Build</a> · <a href="CONTRIBUTING.md">Contribute</a> · <a href="https://github.com/yanffernandes/nfbrowser/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22">Good first issues</a></p>
+  <a href="https://github.com/yanffernandes/nfbrowser/actions/workflows/build-and-test.yml"><img alt="macOS checks" src="https://github.com/yanffernandes/nfbrowser/actions/workflows/build-and-test.yml/badge.svg?branch=main"></a>
+  <a href="#try-it-on-your-mac"><img alt="macOS 15.4+" src="https://img.shields.io/badge/macOS-15.4%2B-2755a2"></a>
+  <a href="LICENSE"><img alt="GPL-3.0" src="https://img.shields.io/badge/license-GPL--3.0-28664b"></a>
 </div>
 
-<p align="center">
-  <a href="https://www.apple.com/macos/"><img src="https://badgen.net/badge/macOS/14+/blue" alt="macOS 14+"></a>
-  <a href="https://developer.apple.com/xcode/"><img src="https://badgen.net/badge/Xcode/15+/blue" alt="Xcode 15+"></a>
-  <a href="https://swift.org"><img src="https://badgen.net/badge/Swift/5.9/orange" alt="Swift 5.9"></a>
-  <a href="LICENSE"><img src="https://badgen.net/badge/License/GPL-3.0/green" alt="GPL-3.0"></a>
-</p>
+[![A trip to Kyoto in NFBrowser. The Travel space keeps maps and tickets pinned on the left, the guide stays open in the middle, and a local agent groups the stops by day on the right.](assets/nfbrowser.jpg)](https://browser.nflab.org/)
 
-> [!NOTE]
-> NFBrowser is an experimental macOS browser by NFLab designed for maximum fluid navigation, spaces productivity, and integrated local AI Agent pairing.
+## Everyday browsing
 
-## Overview
+- **Organize your sidebar.** Keep favorites at the top, pin pages inside folders and drag tabs into order. Switch spaces to move between accounts without mixing their cookies and site storage.
+- **Keep your place.** Check a link in Peek, close it with Escape or turn it into a tab. Use Split View to compare pages side by side. Search history in one space or across all spaces.
+- **Choose the engine per space.** Start with WebKit or use Chromium through CEF. Compare the same site in both engines, preview viewport sizes and adjust content blocking per space.
+- **Work alongside an agent.** Open the terminal from the toolbar and run a local CLI next to the current page. An agent can inspect the page and use browser actions. The terminal runs with your macOS permissions. Review [how agent access works](SECURITY.md) before connecting a tool.
 
-NFBrowser is a native macOS browser built with SwiftUI, AppKit, WebKit, and Chromium (through CEF, the Chromium Embedded Framework). It is an open-source experiment by NFLab — a laboratory for building, testing, learning, and sharing projects without commercial pressure.
+## Try it on your Mac
 
-The codebase is derived from [Ora Browser](https://github.com/the-ora/browser). NFBrowser retains the original project's GPL-3.0 license and upstream copyright notices.
-
-## Key Features
-
-- **Dual Engine Architecture**: Each Space runs on **WebKit** (the default, energy-efficient Safari engine) or **Chromium** (Blink and V8 from Chromium 154 via CEF). Every Space keeps its own cookies and storage, and Cross-Engine Compare shows a page in both engines side by side.
-- **Peek Floating Preview**: Click links to open a floating preview window over the current page (Arc-style Peek). Review the content quickly, close with `Esc` / `✕`, or promote it to a permanent tab with one click.
-- **Import**: Arc spaces, pins and favorites, plus passwords, bookmarks, history and sign-ins from Chrome, Dia, Edge, Brave, Vivaldi, Opera, Firefox, Zen and Safari, or from a passwords CSV. Bookmarks land as pins in a space of their own.
-- **Fluid Tab Management**:
-  - Smooth, spring-animated drag-and-drop tab reordering.
-  - Zero-delay tab closing.
-  - Undo closed tabs instantly with `Cmd+Z` / `Ctrl+Z`.
-- **Integrated AI Agent Terminal**: Side-by-side terminal panel to run local AI coding and research agents (Gemini, Antigravity, Shell) with bounded control of the active page.
-- **Content Blocking & Privacy**: Built-in ad blocking, tracker protection, and per-space privacy sandboxing.
-- **Customizable Layout**: Resizable sidebar, flexible agent panel splitters, and distraction-free full-screen modes.
-
-## Chromium Engine
-
-Chromium Spaces embed the real Chromium engine, so sites see Chrome and DevTools speaks the Chrome DevTools Protocol. The prebuilt CEF that NFBrowser uses has limits:
-
-- No H.264, AAC or HEVC (licensing), so some video does not play; VP9, AV1 and Opus do.
-- No Widevine DRM (Netflix, Disney+, Spotify web).
-- No Chrome Web Store extensions in embedded tabs.
-- Google may refuse account sign-in in embedded browsers, and Chrome sync is not available.
-- The engine adds about 275 MB to the app.
-
-Use a WebKit Space for anything that needs those. To update the engine, change the pinned version and SHA-1 in `scripts/setup-cef.sh`.
-
-## Build and Install
+NFBrowser is an experimental [NFLab](https://nflab.org/) project. The current preview is distributed as source. The app targets **macOS 15.4+**. To build, use a Mac that can run full Xcode with the macOS 26 SDK. CI uses Xcode 26.6. Local tests also run on Xcode 27.2 with Apple Silicon.
 
 ```bash
 git clone https://github.com/yanffernandes/nfbrowser.git
 cd nfbrowser
 ./scripts/setup.sh
-./scripts/install.sh --launch
+./scripts/test.sh
 ```
 
-`setup.sh` installs the tools and prepares Chromium (`scripts/setup-cef.sh` downloads the pinned CEF build, checks its SHA-1 and builds the C++ wrapper; it needs `cmake` and `ninja`). The install script compiles the project, codesigns the bundle ad-hoc, and installs it directly to `/Applications/NFBrowser.app`.
+Setup checks the tools, prepares Chromium and generates `NFBrowser.xcodeproj`. Install [Homebrew](https://brew.sh/) if you need CMake, Ninja or Lefthook. The test command builds the app in the checkout and uses a temporary browser profile. It needs no signing team. See the [contributor guide](CONTRIBUTING.md) for SwiftTerm plugin approval and troubleshooting.
 
-## Development
+To use Xcode, run `open NFBrowser.xcodeproj` and select **NFBrowser → My Mac**. To install a local development build, quit any running copy of NFBrowser and run `./scripts/install.sh --launch`. This updates `/Applications/NFBrowser.app`. Read the [update and recovery instructions](CONTRIBUTING.md#update-a-local-installation) before switching versions.
 
-- **App Target**: `NFBrowser` (produces `NFBrowser.app`)
-- **Project Generation**: XcodeGen via `project.yml` (`xcodegen`)
-- **Testing**: `TEST_RUNNER_CFFIXED_USER_HOME=$(mktemp -d) xcodebuild test -scheme NFBrowser -destination "platform=macOS" -only-testing:NFBrowserTests` (the isolated home keeps the test host away from your real session)
-- **Chromium smoke test** (Debug builds): `CFFIXED_USER_HOME=$(mktemp -d) NFBrowser.app/Contents/MacOS/NFBrowser --chromium-smoke-test /tmp/nf-smoke` exercises the engine end to end and writes `report.json`
+## Bring your tabs
 
-## Open Source & Credits
+Use **File → Import from Another Browser…**. With Arc, the Bookmarks option includes saved spaces, tabs, pinned folders and favorites. History includes download records. Each category is optional. Keep the old browser until you have checked your spaces. Some websites require another sign-in. Extensions and browser preferences stay with the old browser.
 
-NFBrowser is licensed under [GPL-3.0](LICENSE). It builds upon the foundational work of the [Ora Browser](https://github.com/the-ora/browser) team and its open-source contributors. All original copyrights and author attributions are preserved in the git history and license files.
+The importer also supports Chrome, Dia, Edge, Brave, Vivaldi, Opera, Firefox, Zen, Safari and password CSV files. Available categories depend on the source.
+
+## Chromium limits
+
+The bundled Chromium 154 build lacks Widevine and the H.264, AAC and HEVC codecs. Some streaming services and videos will not play. Chrome Sync and Chrome Web Store extensions are unavailable in embedded Chromium tabs. Google may decline sign-in. Try a WebKit space if a site is incompatible.
+
+## Contribute
+
+[Pick a starter issue](https://github.com/yanffernandes/nfbrowser/contribute), read the [roadmap](ROADMAP.md) or [report a reproducible bug](https://github.com/yanffernandes/nfbrowser/issues/new/choose). Please follow the [code of conduct](CODE_OF_CONDUCT.md) and [report security issues privately](https://github.com/yanffernandes/nfbrowser/security/advisories/new).
+
+## License and credits
+
+NFBrowser is licensed under [GPL-3.0](LICENSE). It builds on [Ora Browser](https://github.com/the-ora/browser) and the work of its contributors. See [third-party notices](THIRD_PARTY_NOTICES.md) for SplitView, Zigzag, SwiftTerm and their licenses.

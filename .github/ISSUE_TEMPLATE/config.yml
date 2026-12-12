@@ -8,6 +8,6 @@ contact_links:
     url: https://github.com/yanffernandes/nfbrowser/blob/main/CONTRIBUTING.md
     about: Read this before opening a new issue or PR.
 
-  - name: 🌐 NFLab
-    url: https://nflab.org/
-    about: Learn about the lab behind NF Browser.
+  - name: 🌐 NFBrowser
+    url: https://browser.nflab.org/
+    about: See the browser and examples of everyday workflows.
