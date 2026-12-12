@@ -1,5 +1,5 @@
 //
-//  oraUITestsLaunchTests.swift
+//  NFBrowserUITestsLaunchTests.swift
 //  oraUITests
 //
 //  Created by keni on 6/21/25.

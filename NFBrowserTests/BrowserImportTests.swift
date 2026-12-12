@@ -89,8 +89,8 @@ struct BrowserImportTests {
         context.insert(space)
         let history = HistoryManager(modelContainer: container, modelContext: context)
         let when = Date(timeIntervalSince1970: 1_700_000_000)
-        let visit = BrowserImportBatch.Visit(
-            url: try #require(URL(string: "https://example.com/old")),
+        let visit = try BrowserImportBatch.Visit(
+            url: #require(URL(string: "https://example.com/old")),
             title: "Old",
             count: 4,
             date: when

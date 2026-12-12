@@ -194,9 +194,17 @@ struct ExtensionsMenuPopover: View {
             Task {
                 do {
                     try await extensionManager.installFromLocalDirectory(url: selectedURL)
-                    ToastManager.shared.show("Extensão carregada com sucesso!", type: .success, icon: .system("puzzlepiece.extension"))
+                    ToastManager.shared.show(
+                        "Extensão carregada com sucesso!",
+                        type: .success,
+                        icon: .system("puzzlepiece.extension")
+                    )
                 } catch {
-                    ToastManager.shared.show("Erro: \(error.localizedDescription)", type: .error, icon: .system("exclamationmark.triangle"))
+                    ToastManager.shared.show(
+                        "Erro: \(error.localizedDescription)",
+                        type: .error,
+                        icon: .system("exclamationmark.triangle")
+                    )
                 }
             }
         }

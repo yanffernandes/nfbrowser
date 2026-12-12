@@ -110,8 +110,14 @@ struct HistoryOverlayView: View {
         .onChange(of: searchText) { resetSearch() }
         .task(id: query) {
             do {
-                if !query.text.isEmpty { try await Task.sleep(for: .milliseconds(120)) }
-                let entries = try await historyManager.page(query.text, containerId: query.space, limit: query.limit + 1)
+                if !query.text.isEmpty {
+                    try await Task.sleep(for: .milliseconds(120))
+                }
+                let entries = try await historyManager.page(
+                    query.text,
+                    containerId: query.space,
+                    limit: query.limit + 1
+                )
                 try Task.checkCancellation()
                 results = entries
             } catch is CancellationError {

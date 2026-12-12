@@ -272,7 +272,9 @@ struct URLBar: View {
                         }
                     }
                 )
-                .help(tab.qaState.isViewportActive ? "Exit QA & Viewport Mode (Esc)" : "Toggle QA & Viewport Simulator (Cmd+Shift+M)")
+                .help(tab.qaState
+                    .isViewportActive ? "Exit QA & Viewport Mode (Esc)" :
+                    "Toggle QA & Viewport Simulator (Cmd+Shift+M)")
 
                 URLBarButton(
                     systemName: tabManager.splitTab == nil ? "rectangle.split.2x1" : "rectangle.split.2x1.fill",

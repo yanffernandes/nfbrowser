@@ -193,7 +193,7 @@ enum BrowserImportCoordinator {
         )
     }
 
-    nonisolated private static func list(_ parts: [String]) -> String {
+    private nonisolated static func list(_ parts: [String]) -> String {
         switch parts.count {
         case 0: return ""
         case 1: return parts[0]
@@ -219,7 +219,7 @@ enum BrowserImportCoordinator {
         }
     }
 
-    nonisolated private static func chromiumPreview(_ browser: ChromiumBrowserImporter.Browser) -> String {
+    private nonisolated static func chromiumPreview(_ browser: ChromiumBrowserImporter.Browser) -> String {
         if needsPermission(browser) {
             return "macOS will need your permission to read it"
         }
@@ -228,7 +228,7 @@ enum BrowserImportCoordinator {
         return sentence(counts, signIns: SignInCookieImporter.hasAny(chromium: profiles))
     }
 
-    nonisolated private static func firefoxPreview(_ browser: FirefoxBrowserImporter.Browser) -> String {
+    private nonisolated static func firefoxPreview(_ browser: FirefoxBrowserImporter.Browser) -> String {
         let counts = FirefoxBrowserImporter.counts(browser)
         return sentence(
             counts,
@@ -236,7 +236,7 @@ enum BrowserImportCoordinator {
         )
     }
 
-    nonisolated private static func needsPermission(_ browser: ChromiumBrowserImporter.Browser) -> Bool {
+    private nonisolated static func needsPermission(_ browser: ChromiumBrowserImporter.Browser) -> Bool {
         let files = ChromiumBrowserImporter.profiles(of: browser).flatMap { profile in
             ["Login Data", "Bookmarks", "History"].map { profile.appendingPathComponent($0) }
         }
@@ -246,7 +246,10 @@ enum BrowserImportCoordinator {
             }
     }
 
-    nonisolated private static func sentence(_ counts: (passwords: Int, bookmarks: Int, history: Int), signIns: Bool) -> String {
+    private nonisolated static func sentence(
+        _ counts: (passwords: Int, bookmarks: Int, history: Int),
+        signIns: Bool
+    ) -> String {
         var parts: [String] = []
         if counts.passwords > 0 {
             parts.append("\(counts.passwords) passwords")
@@ -265,7 +268,7 @@ enum BrowserImportCoordinator {
         return line.prefix(1).uppercased() + line.dropFirst()
     }
 
-    nonisolated private static func readFile(_ url: URL) -> BrowserImportBatch {
+    private nonisolated static func readFile(_ url: URL) -> BrowserImportBatch {
         if url.pathExtension.lowercased() == "zip" {
             return SafariBrowserImporter.readExport(url)
         }

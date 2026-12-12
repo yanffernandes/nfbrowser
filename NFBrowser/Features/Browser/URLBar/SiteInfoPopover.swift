@@ -19,12 +19,16 @@ struct SiteInfoPopover: View {
     }
 
     private var allowedDevices: BrowserMediaDevices {
-        if permissionsReset { return [] }
+        if permissionsReset {
+            return []
+        }
         return tab.pageDelegate?.allowedMediaDevices(for: siteName) ?? []
     }
 
     private var deniedDevices: BrowserMediaDevices {
-        if permissionsReset { return [] }
+        if permissionsReset {
+            return []
+        }
         return tab.pageDelegate?.deniedMediaDevices(for: siteName) ?? []
     }
 
@@ -69,11 +73,14 @@ struct SiteInfoPopover: View {
                             .foregroundColor(tab.container.engineKind == .chromium ? .orange : .blue)
                             .padding(.horizontal, 6)
                             .padding(.vertical, 2)
-                            .background((tab.container.engineKind == .chromium ? Color.orange : Color.blue).opacity(0.12))
+                            .background((tab.container.engineKind == .chromium ? Color.orange : Color.blue)
+                                .opacity(0.12))
                             .clipShape(Capsule())
                     }
 
-                    Text(tab.container.engineKind == .chromium ? "Chromium 154 (Blink & V8 via CEF)" : "WebKit (Safari engine, energy efficient)")
+                    Text(tab.container
+                        .engineKind == .chromium ? "Chromium 154 (Blink & V8 via CEF)" :
+                        "WebKit (Safari engine, energy efficient)")
                         .font(.system(size: 10))
                         .foregroundColor(.secondary)
                 }
@@ -132,20 +139,32 @@ struct SiteInfoPopover: View {
     // MARK: - Helpers
 
     private var securityIcon: String {
-        if isSecure { return "lock.fill" }
-        if isLocalOrInternal { return "network" }
+        if isSecure {
+            return "lock.fill"
+        }
+        if isLocalOrInternal {
+            return "network"
+        }
         return "exclamationmark.triangle.fill"
     }
 
     private var securityColor: Color {
-        if isSecure { return .green }
-        if isLocalOrInternal { return .blue }
+        if isSecure {
+            return .green
+        }
+        if isLocalOrInternal {
+            return .blue
+        }
         return .orange
     }
 
     private var securityTitle: String {
-        if isSecure { return "Connection is Secure" }
-        if isLocalOrInternal { return "Local Page" }
+        if isSecure {
+            return "Connection is Secure"
+        }
+        if isLocalOrInternal {
+            return "Local Page"
+        }
         return "Not Secure"
     }
 
@@ -160,8 +179,12 @@ struct SiteInfoPopover: View {
         }
     }
 
-    @ViewBuilder
-    private func permissionRow(name: String, icon: String, device: BrowserMediaDevices, askAlways: Bool = false) -> some View {
+    private func permissionRow(
+        name: String,
+        icon: String,
+        device: BrowserMediaDevices,
+        askAlways: Bool = false
+    ) -> some View {
         HStack(spacing: 8) {
             Image(systemName: icon)
                 .font(.system(size: 11))

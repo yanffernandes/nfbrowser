@@ -66,7 +66,9 @@ final class DialogManager: ObservableObject {
             onConfirm()
         }
         dialog.onDismiss = {
-            if !state.confirmed { onCancel?() }
+            if !state.confirmed {
+                onCancel?()
+            }
         }
         withAnimation(InterfaceMotion.standard) {
             dialogs.append(dialog)

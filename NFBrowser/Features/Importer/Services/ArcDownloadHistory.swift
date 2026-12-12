@@ -21,7 +21,8 @@ enum ArcDownloadHistory {
             let source = row.string(7)
             let url: URL
             if source.hasPrefix("http://") || source.hasPrefix("https://"),
-               let webURL = URL(string: source), ImportURL.shouldRecord(webURL) {
+               let webURL = URL(string: source), ImportURL.shouldRecord(webURL)
+            {
                 url = webURL
             } else if path.hasPrefix("/") {
                 url = URL(fileURLWithPath: path)

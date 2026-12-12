@@ -25,7 +25,7 @@ final class BrowserAgentTerminalManager: ObservableObject, LocalProcessTerminalV
 
     @Published var isPanelVisible = false
     @Published var customCLIs: [AgentCLIItem] = []
-    @Published var selectedCLI: AgentCLIItem = AgentCLIItem.builtInItems[0] {
+    @Published var selectedCLI: AgentCLIItem = .builtInItems[0] {
         didSet {
             UserDefaults.standard.set(selectedCLI.id, forKey: selectedCLIKey)
         }

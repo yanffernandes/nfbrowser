@@ -1,14 +1,14 @@
 import Foundation
-import SwiftData
-@preconcurrency import WebKit
 @testable import NFBrowser
+import SwiftData
 import Testing
+@preconcurrency import WebKit
 
 struct TabLifecycleTests {
-    @Test @MainActor func tabDisplayTitleReflectsCustomTitleOrFallsBack() {
+    @Test @MainActor func tabDisplayTitleReflectsCustomTitleOrFallsBack() throws {
         let container = TabContainer(name: "Test Space")
-        let tab = Tab(
-            url: URL(string: "https://example.com")!,
+        let tab = try Tab(
+            url: #require(URL(string: "https://example.com")),
             title: "Original Example Title",
             container: container,
             order: 0
@@ -35,10 +35,10 @@ struct TabLifecycleTests {
         #expect(tab.displayTitle == "New Tab")
     }
 
-    @Test @MainActor func tabResetTitleClearsCustomTitle() {
+    @Test @MainActor func tabResetTitleClearsCustomTitle() throws {
         let container = TabContainer(name: "Test Space")
-        let tab = Tab(
-            url: URL(string: "https://example.com")!,
+        let tab = try Tab(
+            url: #require(URL(string: "https://example.com")),
             title: "Original Example Title",
             customTitle: "Renamed Tab",
             container: container,
@@ -57,9 +57,10 @@ struct TabLifecycleTests {
         let media = MediaController()
         let tabManager = TabManager(modelContainer: container, modelContext: context, mediaController: media)
 
+        let initialTabURL = try #require(URL(string: "https://example.com/initial"))
         let initialTab = try #require(
             tabManager.openTab(
-                url: URL(string: "https://example.com/initial")!,
+                url: initialTabURL,
                 historyManager: HistoryManager(modelContainer: container, modelContext: context),
                 isPrivate: true
             )
@@ -67,7 +68,7 @@ struct TabLifecycleTests {
         let initialContainer = initialTab.container
         let initialCount = initialContainer.tabs.count
 
-        let targetURL = URL(string: "https://example.com/app/child")!
+        let targetURL = try #require(URL(string: "https://example.com/app/child"))
         let request = BrowserPopupRequest(
             url: targetURL,
             modifierFlags: [],
@@ -99,9 +100,10 @@ struct TabLifecycleTests {
         let historyManager = HistoryManager(modelContainer: container, modelContext: context)
         let downloadManager = DownloadManager(modelContainer: container, modelContext: context)
 
+        let initialTabURL = try #require(URL(string: "https://example.com/initial"))
         let initialTab = try #require(
             tabManager.openTab(
-                url: URL(string: "https://example.com/initial")!,
+                url: initialTabURL,
                 historyManager: historyManager,
                 downloadManager: downloadManager,
                 isPrivate: true
@@ -111,7 +113,7 @@ struct TabLifecycleTests {
         let delegate = TabBrowserPageDelegate()
         delegate.tab = initialTab
 
-        let targetURL = URL(string: "https://example.com/system/newpage")!
+        let targetURL = try #require(URL(string: "https://example.com/system/newpage"))
         let dummyPage = BrowserEngine.shared.makePage(
             engineKind: .webkit,
             profile: BrowserEngine.shared.makeProfile(identifier: initialTab.container.id, isPrivate: true),
@@ -135,17 +137,19 @@ struct TabLifecycleTests {
 
         let historyManager = HistoryManager(modelContainer: container, modelContext: context)
 
+        let initialTabURL = try #require(URL(string: "https://example.com/parent"))
         let initialTab = try #require(
             tabManager.openTab(
-                url: URL(string: "https://example.com/parent")!,
+                url: initialTabURL,
                 historyManager: historyManager,
                 isPrivate: true
             )
         )
 
+        let popupTabURL = try #require(URL(string: "https://example.com/popup"))
         let popupTab = try #require(
             tabManager.openTab(
-                url: URL(string: "https://example.com/popup")!,
+                url: popupTabURL,
                 historyManager: historyManager,
                 insertAfter: initialTab,
                 isPrivate: true
@@ -177,8 +181,8 @@ struct TabLifecycleTests {
         let tabManager = TabManager(modelContainer: container, modelContext: context, mediaController: media)
 
         let historyManager = HistoryManager(modelContainer: container, modelContext: context)
-        let aboutBlankTab = tabManager.openTab(
-            url: URL(string: "about:blank")!,
+        let aboutBlankTab = try tabManager.openTab(
+            url: #require(URL(string: "about:blank")),
             historyManager: historyManager,
             isPrivate: true
         )

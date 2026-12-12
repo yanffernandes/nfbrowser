@@ -174,7 +174,10 @@ private extension URLBarMenuButton {
                     toastManager?.show("Imported \(count) cookies from Arc", icon: .system("arrow.down.doc.fill"))
                     tab.reload()
                 } catch {
-                    toastManager?.show("Failed to read Arc cookies: \(error.localizedDescription)", icon: .system("exclamationmark.triangle"))
+                    toastManager?.show(
+                        "Failed to read Arc cookies: \(error.localizedDescription)",
+                        icon: .system("exclamationmark.triangle")
+                    )
                 }
             }
         }
@@ -226,7 +229,10 @@ private extension URLBarMenuButton {
                     toastManager?.show("Imported \(count) cookies from Chrome", icon: .system("arrow.down.doc.fill"))
                     tab.reload()
                 } catch {
-                    toastManager?.show("Failed to read Chrome cookies: \(error.localizedDescription)", icon: .system("exclamationmark.triangle"))
+                    toastManager?.show(
+                        "Failed to read Chrome cookies: \(error.localizedDescription)",
+                        icon: .system("exclamationmark.triangle")
+                    )
                 }
             }
         }
@@ -248,7 +254,10 @@ private extension URLBarMenuButton {
                         into: tab.container,
                         domainFilter: nil
                     )
-                    toastManager?.show("Imported \(count) total cookies from Chrome", icon: .system("arrow.down.doc.fill"))
+                    toastManager?.show(
+                        "Imported \(count) total cookies from Chrome",
+                        icon: .system("arrow.down.doc.fill")
+                    )
                     tab.reload()
                 } catch {
                     toastManager?.show("Failed to read Chrome cookies", icon: .system("exclamationmark.triangle"))
@@ -273,7 +282,8 @@ private extension URLBarMenuButton {
             panel.allowsMultipleSelection = false
             panel.canChooseDirectories = false
             panel.begin { response in
-                guard response == .OK, let fileURL = panel.url, let data = try? Data(contentsOf: fileURL) else { return }
+                guard response == .OK, let fileURL = panel.url,
+                      let data = try? Data(contentsOf: fileURL) else { return }
                 Task { @MainActor in
                     do {
                         let count = try await CookieImportService.shared.importFromJSON(

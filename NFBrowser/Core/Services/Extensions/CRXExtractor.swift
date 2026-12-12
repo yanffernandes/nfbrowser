@@ -12,7 +12,7 @@ enum CRXExtractorError: LocalizedError {
             return "Cabeçalho de extensão CRX inválido."
         case .invalidMagic:
             return "Formato de arquivo não reconhecido (esperado CRX3 ou ZIP)."
-        case .extractionFailed(let message):
+        case let .extractionFailed(message):
             return "Falha ao extrair extensão: \(message)"
         case .manifestNotFound:
             return "manifest.json não encontrado na extensão."
@@ -27,21 +27,21 @@ enum CRXExtractor {
             throw CRXExtractorError.invalidHeader
         }
 
-        let magic = crxData.subdata(in: 0..<4)
+        let magic = crxData.subdata(in: 0 ..< 4)
         let crxMagic = Data([0x43, 0x72, 0x32, 0x34]) // "Cr24"
         let zipMagic = Data([0x50, 0x4B, 0x03, 0x04]) // "PK\x03\x04"
 
         let zipData: Data
         if magic == crxMagic {
             // Read header length at offset 8 (UInt32 little endian)
-            let headerLength: UInt32 = crxData.subdata(in: 8..<12).withUnsafeBytes {
+            let headerLength: UInt32 = crxData.subdata(in: 8 ..< 12).withUnsafeBytes {
                 $0.load(as: UInt32.self)
             }
             let zipOffset = 12 + Int(headerLength)
             guard crxData.count > zipOffset else {
                 throw CRXExtractorError.invalidHeader
             }
-            zipData = crxData.subdata(in: zipOffset..<crxData.count)
+            zipData = crxData.subdata(in: zipOffset ..< crxData.count)
         } else if magic == zipMagic {
             zipData = crxData
         } else {

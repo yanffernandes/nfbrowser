@@ -63,7 +63,9 @@ final class ArcSidebarMerge {
     }
 
     func addProfile(_ profile: String, name: String) -> TabContainer {
-        if let existing = destination(forProfile: profile) { return existing }
+        if let existing = destination(forProfile: profile) {
+            return existing
+        }
         let space = upsertSpace(key: "profile:\(profile)", name: name)
         destinations[profile] = space
         return space
@@ -76,12 +78,15 @@ final class ArcSidebarMerge {
         guard let profile = section.profile else {
             return upsertSpace(key: "root", name: "Other Arc favorites")
         }
-        if let known = destination(forProfile: profile) { return known }
+        if let known = destination(forProfile: profile) {
+            return known
+        }
 
         // Older versions put favorites with no corresponding space into a fallback.
         // Only reuse one when all of its tabs belong exclusively to this profile.
         let ids = Set(root.childrenIds.map { ArcSidebar.identifier("tab:\($0)") })
-        let assigned = Set(destinations.values.map(\.id) + sidebar.spaces.map { ArcSidebar.identifier("space:\($0.id)") })
+        let assigned = Set(destinations.values.map(\.id) + sidebar.spaces
+            .map { ArcSidebar.identifier("space:\($0.id)") })
         let previous = spaces.values.filter {
             !assigned.contains($0.id) && !$0.tabs.isEmpty && $0.tabs.allSatisfy { ids.contains($0.id) }
         }
@@ -94,7 +99,9 @@ final class ArcSidebarMerge {
 
     private func upsertSpace(key: String, name: String) -> TabContainer {
         let id = ArcSidebar.identifier(key)
-        if let existing = spaces[id] { return existing }
+        if let existing = spaces[id] {
+            return existing
+        }
         let space = TabContainer(id: id, name: name)
         space.lastAccessedAt = .distantPast
         context.insert(space)
@@ -112,7 +119,9 @@ final class ArcSidebarMerge {
             folders[id] = folder
         }
         folder.name = name
-        if folder.container.id != space.id { folder.container = space }
+        if folder.container.id != space.id {
+            folder.container = space
+        }
         importedFolders += 1
         return folder
     }
@@ -134,7 +143,9 @@ final class ArcSidebarMerge {
         let tab: Tab
         if let existing = tabs[id] {
             tab = existing
-            if tab.container.id != space.id { tab.container = space }
+            if tab.container.id != space.id {
+                tab.container = space
+            }
             if !tab.isWebViewReady, type == .normal || tab.savedURL != url {
                 tab.url = url
                 tab.urlString = url.absoluteString
@@ -145,8 +156,12 @@ final class ArcSidebarMerge {
             context.insert(tab)
             tabs[id] = tab
         }
-        if let title = item.title, !title.isEmpty, tab.customTitle == nil { tab.customTitle = title }
-        if tab.folder?.id != folder?.id { tab.folder = folder }
+        if let title = item.title, !title.isEmpty, tab.customTitle == nil {
+            tab.customTitle = title
+        }
+        if tab.folder?.id != folder?.id {
+            tab.folder = folder
+        }
         tab.order = order
         tab.type = type
         tab.savedURL = type == .normal ? nil : url

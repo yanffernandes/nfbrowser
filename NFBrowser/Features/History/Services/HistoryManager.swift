@@ -74,7 +74,9 @@ class HistoryManager: ObservableObject {
         for visit in visits where ImportURL.shouldRecord(visit.url) {
             let key = visit.url.absoluteString
             if let current = byURL[key] {
-                if visit.count > current.visitCount { current.visitCount = visit.count }
+                if visit.count > current.visitCount {
+                    current.visitCount = visit.count
+                }
                 guard visit.date > current.lastAccessedAt else { continue }
                 current.lastAccessedAt = visit.date
                 if !visit.title.isEmpty {
@@ -102,7 +104,9 @@ class HistoryManager: ObservableObject {
 
         // Update the inverse relationship once. Appending through each row rebuilds
         // the space's full history array for every visit in a large import.
-        if !inserted.isEmpty { container.history.append(contentsOf: inserted) }
+        if !inserted.isEmpty {
+            container.history.append(contentsOf: inserted)
+        }
         try modelContext.save()
         historyRevision += 1
         return inserted.count
@@ -123,7 +127,8 @@ class HistoryManager: ObservableObject {
             } else {
                 descriptor.predicate = #Predicate { entry in
                     entry.container?.id == containerId &&
-                        (entry.urlString.localizedStandardContains(query) || entry.title.localizedStandardContains(query))
+                        (entry.urlString.localizedStandardContains(query) || entry.title
+                            .localizedStandardContains(query))
                 }
             }
         } else if !query.isEmpty {

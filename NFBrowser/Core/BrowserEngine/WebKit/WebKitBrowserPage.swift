@@ -586,4 +586,3 @@ extension WebKitBrowserPage: WKWebExtensionTab {
         !isLoading
     }
 }
-

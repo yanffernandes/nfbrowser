@@ -229,7 +229,6 @@ final class BrowserAgentBridge: ObservableObject {
     }
 }
 
-
 // MARK: - Browser actions
 
 private extension BrowserAgentBridge {
@@ -319,11 +318,10 @@ private extension BrowserAgentBridge {
     }
 
     func closeTabAction(_ payload: [String: Any], in tabManager: TabManager) -> BrowserAgentHTTPResponse {
-        let tab: Tab?
-        if let rawID = payload["tab_id"] as? String, let id = UUID(uuidString: rawID) {
-            tab = tabManager.activeContainer?.tabs.first(where: { $0.id == id })
+        let tab: Tab? = if let rawID = payload["tab_id"] as? String, let id = UUID(uuidString: rawID) {
+            tabManager.activeContainer?.tabs.first(where: { $0.id == id })
         } else {
-            tab = tabManager.activeTab
+            tabManager.activeTab
         }
         guard let targetTab = tab else { return .failure("Tab not found") }
         let idString = targetTab.id.uuidString
@@ -332,7 +330,9 @@ private extension BrowserAgentBridge {
     }
 
     func searchAction(_ payload: [String: Any], in tabManager: TabManager) -> BrowserAgentHTTPResponse {
-        guard let query = (payload["query"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !query.isEmpty else {
+        guard let query = (payload["query"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !query.isEmpty
+        else {
             return .failure("Search query is required")
         }
         let openInNewTab = payload["new_tab"] as? Bool ?? true
@@ -340,9 +340,13 @@ private extension BrowserAgentBridge {
         let containerId = tabManager.activeContainer?.id
         let searchURL: URL
         if let engine = searchService.getDefaultSearchEngine(for: containerId),
-           let url = searchService.createSearchURL(for: engine, query: query) {
+           let url = searchService.createSearchURL(for: engine, query: query)
+        {
             searchURL = url
-        } else if let fallback = URL(string: "https://www.google.com/search?q=" + (query.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? "")) {
+        } else if let fallback =
+            URL(string: "https://www.google.com/search?q=" +
+                (query.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""))
+        {
             searchURL = fallback
         } else {
             return .failure("Could not create search URL", status: 500)

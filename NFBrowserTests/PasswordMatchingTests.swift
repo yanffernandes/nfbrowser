@@ -1,8 +1,8 @@
 import Foundation
-import SwiftData
-@preconcurrency import WebKit
 @testable import NFBrowser
+import SwiftData
 import Testing
+@preconcurrency import WebKit
 
 struct PasswordMatchingTests {
     @Test func normalizesHostsForPasswordMatching() {

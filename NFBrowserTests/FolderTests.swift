@@ -30,9 +30,10 @@ struct FolderTests {
         let historyManager = HistoryManager(modelContainer: container, modelContext: context)
 
         let folder = tabManager.createFolder(name: "Projects", in: space)
+        let tabURL = try #require(URL(string: "https://example.com"))
         let tab = try #require(
             tabManager.openTab(
-                url: URL(string: "https://example.com")!,
+                url: tabURL,
                 historyManager: historyManager,
                 isPrivate: true
             )
@@ -80,9 +81,10 @@ struct FolderTests {
         let historyManager = HistoryManager(modelContainer: container, modelContext: context)
 
         let folder = tabManager.createFolder(name: "Temp", in: space)
+        let tabURL = try #require(URL(string: "https://example.com/keep"))
         let tab = try #require(
             tabManager.openTab(
-                url: URL(string: "https://example.com/keep")!,
+                url: tabURL,
                 historyManager: historyManager,
                 isPrivate: true
             )
@@ -108,9 +110,10 @@ struct FolderTests {
         let historyManager = HistoryManager(modelContainer: container, modelContext: context)
 
         let folder = tabManager.createFolder(name: "Ephemeral", in: space)
+        let tabURL = try #require(URL(string: "https://example.com/close"))
         let tab = try #require(
             tabManager.openTab(
-                url: URL(string: "https://example.com/close")!,
+                url: tabURL,
                 historyManager: historyManager,
                 isPrivate: true
             )

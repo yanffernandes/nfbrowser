@@ -20,7 +20,10 @@ struct NewTabButton: View {
             .padding(.leading, 6)
             .padding(.trailing, 6)
             .frame(maxWidth: .infinity, minHeight: 30, alignment: .leading)
-            .background(isHovering ? theme.sidebarHover : .clear, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .background(
+                isHovering ? theme.sidebarHover : .clear,
+                in: RoundedRectangle(cornerRadius: 6, style: .continuous)
+            )
             .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
             .animation(InterfaceMotion.hover(isHovering), value: isHovering)
             .geometryGroup()

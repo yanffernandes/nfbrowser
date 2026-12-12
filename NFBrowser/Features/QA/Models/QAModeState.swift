@@ -17,6 +17,7 @@ final class QAModeState: ObservableObject {
             DeviceSyncBridge.shared.isEnabled = isSyncEnabled
         }
     }
+
     @Published var activeVisionFilter: VisionDefectFilter = .none
     @Published var forcedColorScheme: ForcedColorScheme = .system
     @Published var discoveredBreakpoints: [Int] = []

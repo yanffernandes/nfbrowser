@@ -58,7 +58,9 @@ final class ExtensionManager: NSObject, ObservableObject {
 
             for folderURL in enumerator {
                 var isDir: ObjCBool = false
-                guard FileManager.default.fileExists(atPath: folderURL.path, isDirectory: &isDir), isDir.boolValue else {
+                guard FileManager.default.fileExists(atPath: folderURL.path, isDirectory: &isDir),
+                      isDir.boolValue
+                else {
                     continue
                 }
 
@@ -147,7 +149,8 @@ final class ExtensionManager: NSObject, ObservableObject {
         }
 
         if let action = (json["action"] ?? json["browser_action"]) as? [String: Any],
-           let icons = action["default_icon"] as? [String: String] {
+           let icons = action["default_icon"] as? [String: String]
+        {
             if let first = icons.values.first {
                 let iconFile = folderURL.appendingPathComponent(first)
                 if FileManager.default.fileExists(atPath: iconFile.path) {

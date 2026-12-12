@@ -13,10 +13,10 @@ struct CursorModifier: ViewModifier {
     func body(content: Content) -> some View {
         content
             .onHover { inside in
-                if inside && !isPushed {
+                if inside, !isPushed {
                     cursor.push()
                     isPushed = true
-                } else if !inside && isPushed {
+                } else if !inside, isPushed {
                     NSCursor.pop()
                     isPushed = false
                 }

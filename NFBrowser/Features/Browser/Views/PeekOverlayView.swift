@@ -196,7 +196,6 @@ struct PeekOverlayView: View {
 
     // MARK: - Web Content View
 
-    @ViewBuilder
     private var webContentView: some View {
         ZStack(alignment: .top) {
             if tab.isWebViewReady, let page = tab.browserPage {
@@ -221,7 +220,10 @@ struct PeekOverlayView: View {
                 GeometryReader { geo in
                     Rectangle()
                         .fill(Color.accentColor)
-                        .frame(width: geo.size.width * CGFloat(max(0.05, min(1.0, tab.loadingProgress / 100.0))), height: 2.5)
+                        .frame(
+                            width: geo.size.width * CGFloat(max(0.05, min(1.0, tab.loadingProgress / 100.0))),
+                            height: 2.5
+                        )
                         .animation(.linear(duration: 0.1), value: tab.loadingProgress)
                 }
                 .frame(height: 2.5)

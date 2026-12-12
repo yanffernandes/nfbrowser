@@ -34,7 +34,7 @@ final class CookieImportService {
             if let domainFilter, !domainFilter.isEmpty {
                 let cleanFilter = domainFilter.lowercased().replacingOccurrences(of: "www.", with: "")
                 let cleanDomain = record.domain.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "."))
-                if !cleanDomain.contains(cleanFilter) && !cleanFilter.contains(cleanDomain) {
+                if !cleanDomain.contains(cleanFilter), !cleanFilter.contains(cleanDomain) {
                     continue
                 }
             }
@@ -87,7 +87,7 @@ final class CookieImportService {
             if let domainFilter, !domainFilter.isEmpty {
                 let cleanFilter = domainFilter.lowercased().replacingOccurrences(of: "www.", with: "")
                 let cleanDomain = record.domain.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "."))
-                if !cleanDomain.contains(cleanFilter) && !cleanFilter.contains(cleanDomain) {
+                if !cleanDomain.contains(cleanFilter), !cleanFilter.contains(cleanDomain) {
                     continue
                 }
             }
@@ -140,20 +140,38 @@ private enum ChromeCookieExtractor {
             home.appendingPathComponent("Library/Application Support/Google/Chrome/Default/Cookies"),
             home.appendingPathComponent("Library/Application Support/Google/Chrome/Default/Network/Cookies"),
             home.appendingPathComponent("Library/Application Support/BraveSoftware/Brave-Browser/Default/Cookies"),
-            home.appendingPathComponent("Library/Application Support/BraveSoftware/Brave-Browser/Default/Network/Cookies")
+            home
+                .appendingPathComponent(
+                    "Library/Application Support/BraveSoftware/Brave-Browser/Default/Network/Cookies"
+                )
         ]
 
         guard let cookiePath = possiblePaths.first(where: { FileManager.default.fileExists(atPath: $0.path) }) else {
-            throw NSError(domain: "ChromeImport", code: 1, userInfo: [NSLocalizedDescriptionKey: "Chrome cookies database not found"])
+            throw NSError(
+                domain: "ChromeImport",
+                code: 1,
+                userInfo: [NSLocalizedDescriptionKey: "Chrome cookies database not found"]
+            )
         }
 
         let key = try safeStorageKey()
         var database: OpaquePointer?
         let dbURI = cookiePath.absoluteString + "?mode=ro&immutable=1"
-        let status = dbURI.withCString { sqlite3_open_v2($0, &database, SQLITE_OPEN_READONLY | SQLITE_OPEN_URI | SQLITE_OPEN_FULLMUTEX, nil) }
+        let status = dbURI.withCString { sqlite3_open_v2(
+            $0,
+            &database,
+            SQLITE_OPEN_READONLY | SQLITE_OPEN_URI | SQLITE_OPEN_FULLMUTEX,
+            nil
+        ) }
         guard status == SQLITE_OK, let db = database else {
-            if let database { sqlite3_close(database) }
-            throw NSError(domain: "ChromeImport", code: 2, userInfo: [NSLocalizedDescriptionKey: "Could not open Chrome database"])
+            if let database {
+                sqlite3_close(database)
+            }
+            throw NSError(
+                domain: "ChromeImport",
+                code: 2,
+                userInfo: [NSLocalizedDescriptionKey: "Could not open Chrome database"]
+            )
         }
         defer { sqlite3_close(db) }
 
@@ -161,13 +179,18 @@ private enum ChromeCookieExtractor {
         let query = "SELECT host_key, name, value, encrypted_value, path, expires_utc, is_secure, is_httponly FROM cookies"
         var stmt: OpaquePointer?
         guard sqlite3_prepare_v2(db, query, -1, &stmt, nil) == SQLITE_OK, let statement = stmt else {
-            throw NSError(domain: "ChromeImport", code: 3, userInfo: [NSLocalizedDescriptionKey: "Could not prepare Chrome cookie query"])
+            throw NSError(
+                domain: "ChromeImport",
+                code: 3,
+                userInfo: [NSLocalizedDescriptionKey: "Could not prepare Chrome cookie query"]
+            )
         }
         defer { sqlite3_finalize(statement) }
 
         while sqlite3_step(statement) == SQLITE_ROW {
             guard let hostC = sqlite3_column_text(statement, 0),
-                  let nameC = sqlite3_column_text(statement, 1) else {
+                  let nameC = sqlite3_column_text(statement, 1)
+            else {
                 continue
             }
             let host = String(cString: hostC)
@@ -180,7 +203,7 @@ private enum ChromeCookieExtractor {
             let isSecure = sqlite3_column_int(statement, 6) != 0
             let isHttpOnly = sqlite3_column_int(statement, 7) != 0
 
-            if value.isEmpty && blobBytes != nil && blobLen > 0 {
+            if value.isEmpty, blobBytes != nil, blobLen > 0 {
                 let data = Data(bytes: blobBytes!, count: blobLen)
                 if let decrypted = try? decrypt(data, key: key), let str = String(data: decrypted, encoding: .utf8) {
                     value = str
@@ -190,7 +213,7 @@ private enum ChromeCookieExtractor {
             if let domainFilter, !domainFilter.isEmpty {
                 let cleanFilter = domainFilter.lowercased().replacingOccurrences(of: "www.", with: "")
                 let cleanDomain = host.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "."))
-                if !cleanDomain.contains(cleanFilter) && !cleanFilter.contains(cleanDomain) {
+                if !cleanDomain.contains(cleanFilter), !cleanFilter.contains(cleanDomain) {
                     continue
                 }
             }
@@ -233,8 +256,13 @@ private enum ChromeCookieExtractor {
 
         guard process.terminationStatus == 0,
               let secret = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines),
-              !secret.isEmpty else {
-            throw NSError(domain: "ChromeImport", code: 4, userInfo: [NSLocalizedDescriptionKey: "Chrome Safe Storage password unavailable"])
+              !secret.isEmpty
+        else {
+            throw NSError(
+                domain: "ChromeImport",
+                code: 4,
+                userInfo: [NSLocalizedDescriptionKey: "Chrome Safe Storage password unavailable"]
+            )
         }
 
         let password = Array(secret.utf8)
@@ -258,7 +286,11 @@ private enum ChromeCookieExtractor {
             }
         }
         guard status == kCCSuccess else {
-            throw NSError(domain: "ChromeImport", code: 5, userInfo: [NSLocalizedDescriptionKey: "Key derivation failed"])
+            throw NSError(
+                domain: "ChromeImport",
+                code: 5,
+                userInfo: [NSLocalizedDescriptionKey: "Key derivation failed"]
+            )
         }
         return derivedKey
     }

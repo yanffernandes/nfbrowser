@@ -12,7 +12,9 @@ enum ViewportPreset: String, CaseIterable, Identifiable, Codable {
     case desktop = "Desktop"
     case custom = "Custom"
 
-    var id: String { rawValue }
+    var id: String {
+        rawValue
+    }
 
     var dimensions: (width: CGFloat, height: CGFloat)? {
         switch self {

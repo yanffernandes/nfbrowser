@@ -192,7 +192,8 @@ final class TabBrowserPageDelegate: BrowserPageDelegate {
             if let body = message.body as? String,
                let data = body.data(using: .utf8),
                let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-               let extId = json["extensionId"] as? String {
+               let extId = json["extensionId"] as? String
+            {
                 let title = json["title"] as? String
                 Task { @MainActor in
                     do {

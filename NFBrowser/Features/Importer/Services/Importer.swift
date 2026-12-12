@@ -192,7 +192,6 @@ struct TopAppsObject: Decodable {
     // Add more fields as needed based on actual JSON structure
 }
 
-
 /// The paired "pinned"/"unpinned" roots represent different sections of one space.
 /// The children of a list inherit its section, even when the list is nested.
 struct ArcSidebar {
@@ -235,7 +234,9 @@ struct ArcSidebar {
             }
         }
         let favorites = Set(groups.flatMap { $0.topAppsContainerIDs ?? [] }.compactMap { entry -> String? in
-            if case let .id(value) = entry { return value }
+            if case let .id(value) = entry {
+                return value
+            }
             return nil
         })
         for object in objects {

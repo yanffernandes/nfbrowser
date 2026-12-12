@@ -94,7 +94,7 @@ struct BrowserSplitView: View {
 
 @MainActor
 private struct SidebarSplitter: SplitDivider {
-    public var styling: SplitStyling
+    var styling: SplitStyling
     @State private var isHovering = false
 
     init() {
@@ -127,7 +127,7 @@ private struct SidebarSplitter: SplitDivider {
 
 @MainActor
 private struct AgentPanelSplitter: SplitDivider {
-    public var styling: SplitStyling
+    var styling: SplitStyling
     @State private var isHovering = false
     @State private var isCursorPushed = false
 
@@ -154,10 +154,10 @@ private struct AgentPanelSplitter: SplitDivider {
         .contentShape(Rectangle())
         .onHover { hovering in
             isHovering = hovering
-            if hovering && !isCursorPushed {
+            if hovering, !isCursorPushed {
                 NSCursor.resizeLeftRight.push()
                 isCursorPushed = true
-            } else if !hovering && isCursorPushed {
+            } else if !hovering, isCursorPushed {
                 NSCursor.pop()
                 isCursorPushed = false
             }

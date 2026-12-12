@@ -74,7 +74,9 @@ struct ArcImportController: View {
             let batch = await Task.detached(priority: .userInitiated) {
                 ChromiumBrowserImporter.read(browser, selected)
             }.value
-            for problem in batch.problems { counts.notes.insert(problem.message) }
+            for problem in batch.problems {
+                counts.notes.insert(problem.message)
+            }
             guard !batch.history.isEmpty || !batch.logins.isEmpty || !batch.cookies.isEmpty else { continue }
             let space = merge.addProfile(name, name: "Arc · \(name)")
             let result = await BrowserImportCoordinator.apply(
@@ -104,8 +106,12 @@ struct ArcImportController: View {
         \(counts.passwords) passwords added, \(counts.existingPasswords) already saved.
         Sign-ins imported for \(counts.websites) sites across \(counts.profiles) profiles.
         """
-        if merge.skipped > 0 { message += "\n\(merge.skipped) unsupported tabs skipped." }
-        if !counts.notes.isEmpty { message += "\n\n" + counts.notes.sorted().joined(separator: "\n") }
+        if merge.skipped > 0 {
+            message += "\n\(merge.skipped) unsupported tabs skipped."
+        }
+        if !counts.notes.isEmpty {
+            message += "\n\n" + counts.notes.sorted().joined(separator: "\n")
+        }
         message += "\n\nArc profiles stay separate. Some sites may require another sign-in. " +
             "Arc extensions, site storage and browser settings do not transfer."
         showAlert(title: "Arc import complete", message: message)
@@ -141,7 +147,9 @@ struct ArcImportController: View {
         for (button, control) in zip(buttons, controls) where button.state == .on {
             choice.insert(control.1)
         }
-        if !choice.isEmpty { importArc(choice) }
+        if !choice.isEmpty {
+            importArc(choice)
+        }
     }
 
     private func showAlert(title: String, message: String) {

@@ -6,10 +6,10 @@
 //
 
 import Foundation
-import SwiftData
-@preconcurrency import WebKit
 @testable import NFBrowser
+import SwiftData
 import Testing
+@preconcurrency import WebKit
 
 private final class RequestCountingURLProtocol: URLProtocol, @unchecked Sendable {
     private static let lock = NSLock()

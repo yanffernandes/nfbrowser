@@ -89,9 +89,16 @@ struct ViewportCanvasView<Content: View>: View {
                     .clipShape(RoundedRectangle(cornerRadius: isSimulated ? 14 : 0, style: .continuous))
                     .overlay(
                         RoundedRectangle(cornerRadius: isSimulated ? 14 : 0, style: .continuous)
-                            .stroke(isSimulated ? Color.white.opacity(0.18) : Color.clear, lineWidth: isSimulated ? 1.5 : 0)
+                            .stroke(
+                                isSimulated ? Color.white.opacity(0.18) : Color.clear,
+                                lineWidth: isSimulated ? 1.5 : 0
+                            )
                     )
-                    .shadow(color: isSimulated ? .black.opacity(0.45) : .clear, radius: isSimulated ? 24 : 0, y: isSimulated ? 12 : 0)
+                    .shadow(
+                        color: isSimulated ? .black.opacity(0.45) : .clear,
+                        radius: isSimulated ? 24 : 0,
+                        y: isSimulated ? 12 : 0
+                    )
                     .overlay(alignment: .trailing) {
                         if isSimulated, let currentDims = dims {
                             rightDragHandle(dims: currentDims, maxW: geometry.size.width, scale: effectiveScale)
@@ -106,8 +113,13 @@ struct ViewportCanvasView<Content: View>: View {
                     }
                     .overlay(alignment: .bottomTrailing) {
                         if isSimulated, let currentDims = dims {
-                            cornerDragHandle(dims: currentDims, maxW: geometry.size.width, maxH: geometry.size.height, scale: effectiveScale)
-                                .offset(x: 12, y: 12)
+                            cornerDragHandle(
+                                dims: currentDims,
+                                maxW: geometry.size.width,
+                                maxH: geometry.size.height,
+                                scale: effectiveScale
+                            )
+                            .offset(x: 12, y: 12)
                         }
                     }
                     .scaleEffect(isSimulated ? effectiveScale : 1.0)
@@ -140,12 +152,18 @@ struct ViewportCanvasView<Content: View>: View {
         .frame(width: 20, height: 60)
         .contentShape(Rectangle())
         .onHover { inside in
-            if inside { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() }
+            if inside {
+                NSCursor.resizeLeftRight.push()
+            } else {
+                NSCursor.pop()
+            }
         }
         .gesture(
             DragGesture(coordinateSpace: .global)
                 .onChanged { val in
-                    if dragStartWidth == nil { dragStartWidth = dims.width }
+                    if dragStartWidth == nil {
+                        dragStartWidth = dims.width
+                    }
                     let deltaW = val.translation.width / max(scale, 0.2)
                     let newW = max(280, min(maxW - 40, (dragStartWidth ?? dims.width) + deltaW))
                     qaState.customWidth = round(newW)
@@ -167,12 +185,18 @@ struct ViewportCanvasView<Content: View>: View {
         .frame(width: 60, height: 20)
         .contentShape(Rectangle())
         .onHover { inside in
-            if inside { NSCursor.resizeUpDown.push() } else { NSCursor.pop() }
+            if inside {
+                NSCursor.resizeUpDown.push()
+            } else {
+                NSCursor.pop()
+            }
         }
         .gesture(
             DragGesture(coordinateSpace: .global)
                 .onChanged { val in
-                    if dragStartHeight == nil { dragStartHeight = dims.height }
+                    if dragStartHeight == nil {
+                        dragStartHeight = dims.height
+                    }
                     let deltaH = val.translation.height / max(scale, 0.2)
                     let newH = max(200, min(maxH - 120, (dragStartHeight ?? dims.height) + deltaH))
                     qaState.customWidth = dims.width
@@ -194,7 +218,11 @@ struct ViewportCanvasView<Content: View>: View {
         .frame(width: 24, height: 24)
         .contentShape(Rectangle())
         .onHover { inside in
-            if inside { NSCursor.crosshair.push() } else { NSCursor.pop() }
+            if inside {
+                NSCursor.crosshair.push()
+            } else {
+                NSCursor.pop()
+            }
         }
         .gesture(
             DragGesture(coordinateSpace: .global)

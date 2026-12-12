@@ -8,7 +8,9 @@ enum VisionDefectFilter: String, CaseIterable, Identifiable {
     case achromatopsia = "Achromatopsia (Monochrome)"
     case blurred = "Low Vision (Blur)"
 
-    var id: String { rawValue }
+    var id: String {
+        rawValue
+    }
 
     var shortName: String {
         switch self {
@@ -27,7 +29,9 @@ enum ForcedColorScheme: String, CaseIterable, Identifiable {
     case dark = "Force Dark Mode"
     case light = "Force Light Mode"
 
-    var id: String { rawValue }
+    var id: String {
+        rawValue
+    }
 
     var iconName: String {
         switch self {
@@ -45,7 +49,7 @@ final class AccessibilityFilterService {
 
     @MainActor
     func applyFilter(_ filter: VisionDefectFilter, to page: BrowserPage) {
-        let cssFilter: String = switch filter {
+        let cssFilter = switch filter {
         case .none:
             "none"
         case .protanopia:
@@ -66,7 +70,7 @@ final class AccessibilityFilterService {
 
     @MainActor
     func applyColorScheme(_ scheme: ForcedColorScheme, to page: BrowserPage) {
-        let js: String = switch scheme {
+        let js = switch scheme {
         case .system:
             """
             (function() {

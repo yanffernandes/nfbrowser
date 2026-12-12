@@ -4,26 +4,36 @@ import Testing
 import WebKit
 
 struct WebExtensionTests {
-
-    @Test func extractExtensionIdFromVariousURLs() {
+    @Test func extractExtensionIdFromVariousURLs() throws {
         // Standard URL
-        let url1 = URL(string: "https://chromewebstore.google.com/detail/cookie-editor/hlkenndednhfkekhgcdicdfddnkalmdm")!
+        let url1 =
+            try #require(
+                URL(string: "https://chromewebstore.google.com/detail/cookie-editor/hlkenndednhfkekhgcdicdfddnkalmdm")
+            )
         #expect(ChromeWebStoreService.extractExtensionId(from: url1) == "hlkenndednhfkekhgcdicdfddnkalmdm")
 
         // URL with trailing slash
-        let url2 = URL(string: "https://chromewebstore.google.com/detail/cookie-editor/hlkenndednhfkekhgcdicdfddnkalmdm/")!
+        let url2 =
+            try #require(
+                URL(string: "https://chromewebstore.google.com/detail/cookie-editor/hlkenndednhfkekhgcdicdfddnkalmdm/")
+            )
         #expect(ChromeWebStoreService.extractExtensionId(from: url2) == "hlkenndednhfkekhgcdicdfddnkalmdm")
 
         // URL with query params & hash
-        let url3 = URL(string: "https://chromewebstore.google.com/detail/ublock-origin/cjpalhdlnbpafiamejdnhcphjbkeiagm?hl=pt-BR#overview")!
+        let url3 =
+            try #require(
+                URL(
+                    string: "https://chromewebstore.google.com/detail/ublock-origin/cjpalhdlnbpafiamejdnhcphjbkeiagm?hl=pt-BR#overview"
+                )
+            )
         #expect(ChromeWebStoreService.extractExtensionId(from: url3) == "cjpalhdlnbpafiamejdnhcphjbkeiagm")
 
         // Non-webstore URL
-        let url4 = URL(string: "https://google.com/search?q=test")!
+        let url4 = try #require(URL(string: "https://google.com/search?q=test"))
         #expect(ChromeWebStoreService.extractExtensionId(from: url4) == nil)
 
         // Webstore URL but not a detail page
-        let url5 = URL(string: "https://chromewebstore.google.com/category/extensions")!
+        let url5 = try #require(URL(string: "https://chromewebstore.google.com/category/extensions"))
         #expect(ChromeWebStoreService.extractExtensionId(from: url5) == nil)
     }
 
@@ -37,7 +47,8 @@ struct WebExtensionTests {
 
     @Test @MainActor func loadUnpackedExtensionIntoWebKit() async throws {
         // Create a temporary mock WebExtension folder
-        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("test-extension-\(UUID().uuidString)")
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("test-extension-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: tempDir) }
 
@@ -54,7 +65,7 @@ struct WebExtensionTests {
         """
 
         let manifestURL = tempDir.appendingPathComponent("manifest.json")
-        try manifestContent.data(using: .utf8)!.write(to: manifestURL)
+        try manifestContent.data(using: .utf8)?.write(to: manifestURL)
 
         // Test loading with WKWebExtension
         let webExt = try await WKWebExtension(resourceBaseURL: tempDir)
@@ -81,7 +92,8 @@ struct WebExtensionTests {
         #expect(downloadedData.count > 1000)
 
         // Test CRX extraction
-        let extractDir = FileManager.default.temporaryDirectory.appendingPathComponent("extracted-cookie-editor-\(UUID().uuidString)")
+        let extractDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("extracted-cookie-editor-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: extractDir) }
 
         try CRXExtractor.extract(crxData: downloadedData, to: extractDir)

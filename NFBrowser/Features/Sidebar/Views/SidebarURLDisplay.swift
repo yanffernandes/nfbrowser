@@ -87,7 +87,8 @@ struct SidebarURLDisplay: View {
                         .frame(width: 22, height: 22)
                         .background(
                             Circle()
-                                .fill(isHoveringCopy ? theme.invertedSolidWindowBackgroundColor.opacity(0.12) : Color.clear)
+                                .fill(isHoveringCopy ? theme.invertedSolidWindowBackgroundColor.opacity(0.12) : Color
+                                    .clear)
                         )
                 }
                 .buttonStyle(TactileBarButtonStyle())

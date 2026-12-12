@@ -17,7 +17,11 @@ final class FullPageScreenshotService {
                 } else if let image {
                     continuation.resume(returning: image)
                 } else {
-                    continuation.resume(throwing: NSError(domain: "ScreenshotError", code: -1, userInfo: [NSLocalizedDescriptionKey: "Failed to capture snapshot"]))
+                    continuation.resume(throwing: NSError(
+                        domain: "ScreenshotError",
+                        code: -1,
+                        userInfo: [NSLocalizedDescriptionKey: "Failed to capture snapshot"]
+                    ))
                 }
             }
         }

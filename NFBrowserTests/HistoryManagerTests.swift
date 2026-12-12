@@ -11,7 +11,7 @@ struct HistoryManagerTests {
         context.insert(space)
 
         let historyManager = HistoryManager(modelContainer: container, modelContext: context)
-        let testURL = URL(string: "https://example.com/docs")!
+        let testURL = try #require(URL(string: "https://example.com/docs"))
 
         // First record
         historyManager.record(title: "Documentation", url: testURL, container: space)
@@ -35,8 +35,16 @@ struct HistoryManagerTests {
         context.insert(space)
 
         let historyManager = HistoryManager(modelContainer: container, modelContext: context)
-        historyManager.record(title: "GitHub Repository", url: URL(string: "https://github.com/nfbrowser")!, container: space)
-        historyManager.record(title: "Apple Developer", url: URL(string: "https://developer.apple.com")!, container: space)
+        try historyManager.record(
+            title: "GitHub Repository",
+            url: #require(URL(string: "https://github.com/nfbrowser")),
+            container: space
+        )
+        try historyManager.record(
+            title: "Apple Developer",
+            url: #require(URL(string: "https://developer.apple.com")),
+            container: space
+        )
 
         let search1 = historyManager.searchAll("github", containerId: space.id)
         #expect(search1.count == 1)
@@ -57,8 +65,8 @@ struct HistoryManagerTests {
         context.insert(space)
 
         let historyManager = HistoryManager(modelContainer: container, modelContext: context)
-        historyManager.record(title: "Page A", url: URL(string: "https://a.example")!, container: space)
-        historyManager.record(title: "Page B", url: URL(string: "https://b.example")!, container: space)
+        try historyManager.record(title: "Page A", url: #require(URL(string: "https://a.example")), container: space)
+        try historyManager.record(title: "Page B", url: #require(URL(string: "https://b.example")), container: space)
 
         var results = historyManager.searchAll(containerId: space.id)
         #expect(results.count == 2)
@@ -81,8 +89,16 @@ struct HistoryManagerTests {
         context.insert(space2)
 
         let historyManager = HistoryManager(modelContainer: container, modelContext: context)
-        historyManager.record(title: "Item 1", url: URL(string: "https://item1.example")!, container: space1)
-        historyManager.record(title: "Item 2", url: URL(string: "https://item2.example")!, container: space2)
+        try historyManager.record(
+            title: "Item 1",
+            url: #require(URL(string: "https://item1.example")),
+            container: space1
+        )
+        try historyManager.record(
+            title: "Item 2",
+            url: #require(URL(string: "https://item2.example")),
+            container: space2
+        )
 
         historyManager.clearContainerHistory(space1)
 
@@ -99,28 +115,36 @@ struct HistoryManagerTests {
         context.insert(space2)
 
         let historyManager = HistoryManager(modelContainer: container, modelContext: context)
-        historyManager.record(title: "Item 1", url: URL(string: "https://item1.example")!, container: space1)
-        historyManager.record(title: "Item 2", url: URL(string: "https://item2.example")!, container: space2)
+        try historyManager.record(
+            title: "Item 1",
+            url: #require(URL(string: "https://item1.example")),
+            container: space1
+        )
+        try historyManager.record(
+            title: "Item 2",
+            url: #require(URL(string: "https://item2.example")),
+            container: space2
+        )
 
         historyManager.clearAllHistory()
 
         #expect(historyManager.searchAll().isEmpty)
     }
 
-    @Test func dateGroupClassifiesCorrectly() {
+    @Test func dateGroupClassifiesCorrectly() throws {
         let now = Date()
         #expect(HistoryDateGroup.group(for: now) == .today)
 
-        let yesterday = Calendar.current.date(byAdding: .day, value: -1, to: now)!
+        let yesterday = try #require(Calendar.current.date(byAdding: .day, value: -1, to: now))
         #expect(HistoryDateGroup.group(for: yesterday) == .yesterday)
 
-        let fourDaysAgo = Calendar.current.date(byAdding: .day, value: -4, to: now)!
+        let fourDaysAgo = try #require(Calendar.current.date(byAdding: .day, value: -4, to: now))
         #expect(HistoryDateGroup.group(for: fourDaysAgo) == .past7Days)
 
-        let twentyDaysAgo = Calendar.current.date(byAdding: .day, value: -20, to: now)!
+        let twentyDaysAgo = try #require(Calendar.current.date(byAdding: .day, value: -20, to: now))
         #expect(HistoryDateGroup.group(for: twentyDaysAgo) == .past30Days)
 
-        let twoMonthsAgo = Calendar.current.date(byAdding: .day, value: -60, to: now)!
+        let twoMonthsAgo = try #require(Calendar.current.date(byAdding: .day, value: -60, to: now))
         #expect(HistoryDateGroup.group(for: twoMonthsAgo) == .older)
     }
 }

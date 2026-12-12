@@ -77,7 +77,7 @@ struct BrowserAgentTerminalPanel: View {
                             .buttonStyle(.borderedProminent)
                             .controlSize(.small)
                             .disabled(newCLITitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
-                                      newCLICommand.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                                newCLICommand.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                         }
                         .padding(.top, 4)
                     }

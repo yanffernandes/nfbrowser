@@ -101,7 +101,7 @@ struct ContainerSwitcher: View {
                 .overlay(
                     isActive
                         ? RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .stroke(theme.invertedSolidWindowBackgroundColor.opacity(0.15), lineWidth: 1)
+                        .stroke(theme.invertedSolidWindowBackgroundColor.opacity(0.15), lineWidth: 1)
                         : nil
                 )
                 .overlay(alignment: .bottom) {

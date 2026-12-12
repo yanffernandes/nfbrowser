@@ -4,7 +4,7 @@ import SwiftUI
 struct QAControlStrip: View {
     @ObservedObject var qaState: QAModeState
     let tab: Tab
-    var onScreenshot: (() -> Void)? = nil
+    var onScreenshot: (() -> Void)?
 
     @State private var isHovering = false
     @State private var isScanningBreakpoints = false
@@ -112,7 +112,9 @@ struct QAControlStrip: View {
                         } label: {
                             Text("\(bp)px")
                                 .font(.system(size: 9, design: .monospaced))
-                                .foregroundColor(qaState.activePreset == .custom && Int(qaState.customWidth) == bp ? Color.accentColor : .white.opacity(0.6))
+                                .foregroundColor(qaState
+                                    .activePreset == .custom && Int(qaState.customWidth) == bp ? Color
+                                    .accentColor : .white.opacity(0.6))
                                 .padding(.horizontal, 5)
                                 .padding(.vertical, 3)
                                 .background(Color.white.opacity(0.08))

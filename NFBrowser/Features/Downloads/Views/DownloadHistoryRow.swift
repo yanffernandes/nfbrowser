@@ -78,7 +78,9 @@ struct DownloadHistoryRow: View {
             }
         }
         .onDrag {
-            if download.status == .completed, let dest = download.destinationURL, FileManager.default.fileExists(atPath: dest.path) {
+            if download.status == .completed, let dest = download.destinationURL,
+               FileManager.default.fileExists(atPath: dest.path)
+            {
                 return NSItemProvider(contentsOf: dest) ?? NSItemProvider()
             }
             return NSItemProvider()

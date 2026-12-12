@@ -51,7 +51,7 @@ final class ChromeWebStoreService {
 
         let (data, response) = try await URLSession.shared.data(for: request)
         guard let httpResponse = response as? HTTPURLResponse,
-              (200...299).contains(httpResponse.statusCode),
+              (200 ... 299).contains(httpResponse.statusCode),
               !data.isEmpty
         else {
             throw URLError(.badServerResponse)
