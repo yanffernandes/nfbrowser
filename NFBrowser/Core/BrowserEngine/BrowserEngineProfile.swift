@@ -11,6 +11,9 @@ final class BrowserEngineProfile {
         ? WKWebsiteDataStore.nonPersistent()
         : WKWebsiteDataStore(forIdentifier: identifier)
 
+    /// Shared process pool across all tabs in this profile to pool WebContent and network processes
+    private(set) lazy var processPool = WKProcessPool()
+
     init(engineKind: BrowserEngineKind = .webkit, identifier: UUID, isPrivate: Bool) {
         self.engineKind = engineKind
         self.identifier = identifier

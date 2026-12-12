@@ -7,6 +7,7 @@ import SwiftUI
 
 struct SidebarHeader: View {
     @Environment(\.theme) private var theme
+    @Environment(\.window) private var window: NSWindow?
     @EnvironmentObject var appState: AppState
     @EnvironmentObject var tabManager: TabManager
     @EnvironmentObject var sidebarManager: SidebarManager
@@ -87,5 +88,9 @@ struct SidebarHeader: View {
         }
         .padding(.horizontal, 18)
         .frame(height: 38)
+        .contentShape(Rectangle())
+        .onTapGesture(count: 2) {
+            window?.toggleMaximized()
+        }
     }
 }

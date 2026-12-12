@@ -92,10 +92,23 @@ struct FingerprintingProtectionProfile: Equatable {
 
         return """
         (function () {
-            // Bypass on Google, YouTube, and authentication flows to avoid triggering botguard / OAuth rejection
+            // Bypass on Google, YouTube, Cloudflare, and authentication/challenge flows to avoid bot rejection
             try {
                 const host = window.location.hostname || '';
-                if (host.endsWith('google.com') || host.endsWith('youtube.com') || host.endsWith('gstatic.com') || host.endsWith('googleapis.com') || host.endsWith('googleusercontent.com') || host.endsWith('apple.com')) {
+                const isExempt = host.endsWith('google.com') ||
+                    host.endsWith('youtube.com') ||
+                    host.endsWith('gstatic.com') ||
+                    host.endsWith('googleapis.com') ||
+                    host.endsWith('googleusercontent.com') ||
+                    host.endsWith('apple.com') ||
+                    host.endsWith('cloudflare.com') ||
+                    host.endsWith('challenges.cloudflare.com') ||
+                    host.endsWith('turnstile.cloudflare.com') ||
+                    host.endsWith('hcaptcha.com') ||
+                    host.endsWith('recaptcha.net') ||
+                    host.endsWith('arkoselabs.com') ||
+                    host.endsWith('geetest.com');
+                if (isExempt) {
                     return;
                 }
             } catch (e) {}
@@ -268,7 +281,6 @@ struct FingerprintingProtectionProfile: Equatable {
                 defineValue(Navigator.prototype, 'deviceMemory', profile.deviceMemory);
             }
             defineValue(Navigator.prototype, 'maxTouchPoints', profile.maxTouchPoints);
-            defineValue(Navigator.prototype, 'webdriver', profile.webdriver);
             defineValue(Navigator.prototype, 'platform', profile.platform);
             defineValue(Navigator.prototype, 'vendor', profile.vendor);
             defineValue(Navigator.prototype, 'language', profile.language);

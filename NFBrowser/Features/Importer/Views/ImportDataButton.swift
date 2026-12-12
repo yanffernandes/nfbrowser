@@ -487,21 +487,9 @@ struct ArcImportController: View {
 
 struct ImportDataButton: View {
     var body: some View {
-        Menu("Import Data") {
-            Button("Arc") {
-                guard let window = NSApp.keyWindow ?? NSApp.mainWindow else { return }
-                NotificationCenter.default.post(name: .importArcData, object: window)
-            }
-
-            Button("Safari") {
-                // Safari import is not implemented yet.
-            }
-            .disabled(true)
-
-            Button("Chrome") {
-                // Chrome import is not implemented yet.
-            }
-            .disabled(true)
+        Button("Import from Another Browser…") {
+            guard let window = NSApp.keyWindow ?? NSApp.mainWindow else { return }
+            NotificationCenter.default.post(name: .importBrowserData, object: window)
         }
     }
 }

@@ -3,42 +3,38 @@ import Foundation
 import SwiftTerm
 import SwiftUI
 
-enum BrowserAgentCLI: String, CaseIterable, Identifiable {
-    case claude
-    case codex
-    case gemini
-    case antigravity
-    case shell
+struct AgentCLIItem: Identifiable, Hashable, Codable {
+    var id: String
+    var title: String
+    var command: String?
+    var isBuiltIn: Bool = false
 
-    var id: String {
-        rawValue
-    }
-
-    var title: String {
-        switch self {
-        case .claude: "Claude Code"
-        case .codex: "Codex CLI"
-        case .gemini: "Gemini CLI"
-        case .antigravity: "Antigravity CLI"
-        case .shell: "Shell"
-        }
-    }
-
-    var command: String? {
-        switch self {
-        case .claude: "claude"
-        case .codex: "codex"
-        case .gemini: "gemini"
-        case .antigravity: "agy"
-        case .shell: nil
-        }
-    }
+    static let builtInItems: [AgentCLIItem] = [
+        AgentCLIItem(id: "klaude-yolo", title: "Klaude --yolo", command: "klaude --yolo", isBuiltIn: true),
+        AgentCLIItem(id: "claude", title: "Claude Code", command: "claude", isBuiltIn: true),
+        AgentCLIItem(id: "codex", title: "Codex CLI", command: "codex", isBuiltIn: true),
+        AgentCLIItem(id: "antigravity", title: "Antigravity CLI", command: "agy", isBuiltIn: true),
+        AgentCLIItem(id: "shell", title: "Shell", command: nil, isBuiltIn: true)
+    ]
 }
 
 @MainActor
 final class BrowserAgentTerminalManager: ObservableObject, LocalProcessTerminalViewDelegate {
+    private let customCLIsKey = "browser.agent.customCLIs"
+    private let selectedCLIKey = "browser.agent.selectedCLIId"
+
     @Published var isPanelVisible = false
-    @Published var selectedCLI: BrowserAgentCLI = .claude
+    @Published var customCLIs: [AgentCLIItem] = []
+    @Published var selectedCLI: AgentCLIItem = AgentCLIItem.builtInItems[0] {
+        didSet {
+            UserDefaults.standard.set(selectedCLI.id, forKey: selectedCLIKey)
+        }
+    }
+
+    var availableCLIs: [AgentCLIItem] {
+        AgentCLIItem.builtInItems + customCLIs
+    }
+
     @Published private(set) var terminalView: LocalProcessTerminalView?
     @Published private(set) var isStarting = false
     @Published private(set) var isProcessRunning = false
@@ -47,11 +43,74 @@ final class BrowserAgentTerminalManager: ObservableObject, LocalProcessTerminalV
     @Published private(set) var setupError: String?
 
     let browserBridge = BrowserAgentBridge()
-    let contentFraction = FractionHolder.usingUserDefaults(0.68, key: "browser.agent.contentFraction")
+    let contentFraction = FractionHolder.usingUserDefaults(0.76, key: "browser.agent.contentFraction")
     let hiddenPanel = SideHolder(.secondary)
 
     private weak var tabManager: TabManager?
     private var workspace: BrowserAgentWorkspace?
+
+    init() {
+        loadCustomCLIs()
+        let savedId = UserDefaults.standard.string(forKey: selectedCLIKey) ?? "klaude-yolo"
+        if let match = (AgentCLIItem.builtInItems + customCLIs).first(where: { $0.id == savedId }) {
+            selectedCLI = match
+        } else {
+            selectedCLI = AgentCLIItem.builtInItems[0]
+        }
+
+        let savedFraction = UserDefaults.standard.value(forKey: "browser.agent.contentFraction") as? CGFloat
+        if savedFraction == nil || (savedFraction ?? 0) < 0.70 {
+            UserDefaults.standard.set(0.76, forKey: "browser.agent.contentFraction")
+            contentFraction.value = 0.76
+        }
+    }
+
+    func addCustomCLI(title: String, command: String) {
+        let trimmedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedCommand = command.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedTitle.isEmpty, !trimmedCommand.isEmpty else { return }
+
+        let newCLI = AgentCLIItem(
+            id: UUID().uuidString,
+            title: trimmedTitle,
+            command: trimmedCommand,
+            isBuiltIn: false
+        )
+        customCLIs.append(newCLI)
+        saveCustomCLIs()
+        selectCLI(newCLI)
+    }
+
+    func removeCustomCLI(_ item: AgentCLIItem) {
+        guard !item.isBuiltIn else { return }
+        customCLIs.removeAll { $0.id == item.id }
+        saveCustomCLIs()
+        if selectedCLI.id == item.id {
+            selectCLI(AgentCLIItem.builtInItems[0])
+        }
+    }
+
+    func selectCLI(_ item: AgentCLIItem) {
+        selectedCLI = item
+        if isPanelVisible {
+            stopCurrentSession()
+            startSelectedCLI()
+        }
+    }
+
+    private func saveCustomCLIs() {
+        if let data = try? JSONEncoder().encode(customCLIs) {
+            UserDefaults.standard.set(data, forKey: customCLIsKey)
+        }
+    }
+
+    private func loadCustomCLIs() {
+        if let data = UserDefaults.standard.data(forKey: customCLIsKey),
+           let items = try? JSONDecoder().decode([AgentCLIItem].self, from: data)
+        {
+            customCLIs = items
+        }
+    }
 
     func attach(tabManager: TabManager) {
         self.tabManager = tabManager
@@ -67,6 +126,7 @@ final class BrowserAgentTerminalManager: ObservableObject, LocalProcessTerminalV
             do {
                 workspace = try BrowserAgentWorkspace.prepare()
                 setupError = nil
+                startSelectedCLI()
             } catch {
                 setupError = error.localizedDescription
             }
@@ -135,7 +195,7 @@ final class BrowserAgentTerminalManager: ObservableObject, LocalProcessTerminalV
             statusMessage = "Starting \(selectedCLI.title)…"
         } else {
             args = ["-l", "-i"]
-            statusMessage = "Shell ready — run claude, codex, gemini, or agy"
+            statusMessage = "Shell ready — run klaude, claude, codex, or agy"
         }
         view.startProcess(
             executable: "/bin/zsh",
@@ -213,8 +273,8 @@ private struct BrowserAgentWorkspace {
             ".agents/skills/ora-browser/SKILL.md",
             ".claude/skills/nf-browser/SKILL.md",
             ".claude/skills/ora-browser/SKILL.md",
-            ".gemini/skills/nf-browser/SKILL.md",
-            ".gemini/skills/ora-browser/SKILL.md"
+            ".klaude/skills/nf-browser/SKILL.md",
+            ".klaude/skills/ora-browser/SKILL.md"
         ] {
             let destination = appSupport.appendingPathComponent(relativePath)
             try FileManager.default.createDirectory(

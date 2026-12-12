@@ -27,14 +27,13 @@ final class History {
         visitCount: Int,
         container: TabContainer? = nil
     ) {
-        let now = Date()
         self.id = id
         self.url = url
         self.urlString = url.absoluteString
         self.title = title
         self.faviconURL = faviconURL
-        self.createdAt = now
-        self.lastAccessedAt = now
+        self.createdAt = createdAt
+        self.lastAccessedAt = lastAccessedAt
         self.visitCount = visitCount
         self.faviconLocalFile = faviconLocalFile
         self.container = container

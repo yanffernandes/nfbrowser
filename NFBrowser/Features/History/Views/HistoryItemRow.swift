@@ -124,7 +124,8 @@ struct HistoryItemRow: View {
         .padding(.vertical, 6)
         .background(
             RoundedRectangle(cornerRadius: 8)
-                .fill(isSelected ? Color.accentColor.opacity(0.18) : (isHovered ? theme.foreground.opacity(0.06) : Color.clear))
+                .fill(isSelected ? Color.accentColor
+                    .opacity(0.18) : (isHovered ? theme.foreground.opacity(0.06) : Color.clear))
         )
         .contentShape(Rectangle())
         .onHover { isHovered = $0 }

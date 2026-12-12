@@ -71,7 +71,7 @@ struct FloatingTabSwitcher: View {
             .ignoresSafeArea()
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .contentShape(Rectangle())
-            .animation(.spring(response: 0.28, dampingFraction: 0.85), value: appState.isFloatingTabSwitchVisible)
+            .animation(InterfaceMotion.standard, value: appState.isFloatingTabSwitchVisible)
             .onTapGesture {
                 closeFloatingTabSwitch()
             }
@@ -122,7 +122,7 @@ struct FloatingTabSwitcher: View {
             color: focusedTab == tab.id ? Color.accentColor.opacity(0.3) : .clear,
             radius: 8, x: 0, y: 3
         )
-        .animation(.spring(response: 0.24, dampingFraction: 0.82), value: focusedTab)
+        .animation(InterfaceMotion.standard, value: focusedTab)
         .focusable()
         .focused($focusedTab, equals: tab.id)
     }
@@ -134,7 +134,7 @@ struct FloatingTabSwitcher: View {
             tabTitleBar(for: tab)
                 .frame(height: 18)
                 .opacity(focusedTab == tab.id ? 1.0 : 0.0)
-                .animation(.spring(response: 0.2, dampingFraction: 0.82), value: focusedTab)
+                .animation(InterfaceMotion.standard, value: focusedTab)
         }
         .frame(width: Constants.previewWidth, alignment: .leading)
         .padding(.horizontal, 4)

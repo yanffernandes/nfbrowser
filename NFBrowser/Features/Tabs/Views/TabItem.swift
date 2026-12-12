@@ -51,11 +51,12 @@ struct FavIcon: View {
     let favicon: URL?
     let faviconLocalFile: URL?
     let textColor: Color
-    var domain: String? = nil
+    var domain: String?
     var isPlayingMedia: Bool = false
     var fallbackSystemImage: String = "globe"
     var size: CGFloat = 16
 
+    @Environment(\.colorScheme) private var colorScheme
     @State private var loadedImage: NSImage?
 
     var body: some View {
@@ -84,14 +85,28 @@ struct FavIcon: View {
         "\(faviconLocalFile?.path ?? "")|\(favicon?.absoluteString ?? "")|\(domain ?? "")"
     }
 
+    private var isMonochromeDarkIcon: Bool {
+        guard colorScheme == .dark, let loadedImage else { return false }
+        return FaviconInk.isDarkMonochrome(loadedImage)
+    }
+
     @ViewBuilder
     private var iconView: some View {
         if let loadedImage {
-            Image(nsImage: loadedImage)
-                .resizable()
-                .scaledToFit()
-                .frame(width: size, height: size)
-                .cornerRadius(4)
+            if isMonochromeDarkIcon {
+                Image(nsImage: loadedImage)
+                    .renderingMode(.original)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: size, height: size)
+                    .colorInvert()
+            } else {
+                Image(nsImage: loadedImage)
+                    .renderingMode(.original)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: size, height: size)
+            }
         } else if let favicon, FaviconService.shared.isLikelyImageURL(favicon) {
             AsyncImage(url: favicon) { phase in
                 switch phase {
@@ -100,7 +115,6 @@ struct FavIcon: View {
                         .resizable()
                         .scaledToFit()
                         .frame(width: size, height: size)
-                        .cornerRadius(4)
                 default:
                     fallbackImageView
                 }
@@ -171,12 +185,12 @@ struct TabItem: View {
     let isSelected: Bool
     let isDragging: Bool
     let onTap: () -> Void
+    let onDrag: () -> NSItemProvider
     let onPinToggle: () -> Void
     let onFavoriteToggle: () -> Void
     let onClose: () -> Void
     let onDuplicate: () -> Void
     let onMoveToContainer: (TabContainer) -> Void
-    @Environment(\.colorScheme) private var colorScheme
     @EnvironmentObject var tabManager: TabManager
     @EnvironmentObject var historyManager: HistoryManager
     @EnvironmentObject var downloadManager: DownloadManager
@@ -184,6 +198,7 @@ struct TabItem: View {
     let availableContainers: [TabContainer]
 
     @Environment(\.theme) private var theme
+    @EnvironmentObject private var mediaController: MediaController
     @State private var isHovering = false
     @State private var lastClickTime: Date? = nil
 
@@ -198,48 +213,41 @@ struct TabItem: View {
         }
     }
 
-    var body: some View {
-        HStack(spacing: 4) {
-            Button(action: handleTap) {
-                HStack(spacing: 8) {
-                    FavIcon(
-                        isWebViewReady: tab.isWebViewReady,
-                        favicon: tab.favicon,
-                        faviconLocalFile: tab.faviconLocalFile,
-                        textColor: textColor,
-                        domain: tab.url.host,
-                        isPlayingMedia: tab.isPlayingMedia,
-                        fallbackSystemImage: tab.url.isFileURL ? "doc.text" : "globe",
-                        size: 16
-                    )
-                    tabTitle
-                    if tab.isAgentActive {
-                        Image(systemName: "sparkles")
-                            .font(.system(size: 10, weight: .bold))
-                            .foregroundStyle(
-                                LinearGradient(
-                                    colors: [.purple, .blue],
-                                    startPoint: .topLeading,
-                                    endPoint: .bottomTrailing
-                                )
-                            )
-                            .transition(.scale.combined(with: .opacity))
-                    }
-                    Spacer(minLength: 0)
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(TabItemButtonStyle())
+    private var showsCloseButton: Bool {
+        isHovering || isSelected
+    }
 
-            actionButton
-                .opacity(isHovering ? 1.0 : 0.0)
-                .scaleEffect(isHovering ? 1.0 : 0.85)
-                .allowsHitTesting(isHovering)
-                .animation(.spring(response: 0.2, dampingFraction: 0.8), value: isHovering)
+    var body: some View {
+        HStack(spacing: 8) {
+            FavIcon(
+                isWebViewReady: tab.isWebViewReady,
+                favicon: tab.favicon,
+                faviconLocalFile: tab.faviconLocalFile,
+                textColor: textColor,
+                domain: tab.url.host,
+                fallbackSystemImage: tab.url.isFileURL ? "doc.text" : "globe",
+                size: 16
+            )
+            tabTitle
+            if tab.isAgentActive {
+                Image(systemName: "sparkles")
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(
+                        LinearGradient(
+                            colors: [.purple, .blue],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                    )
+                    .transition(.scale.combined(with: .opacity))
+            }
+            Spacer(minLength: 4)
+            audioMark
         }
-        .padding(.leading, 8)
-        .padding(.trailing, 6)
-        .padding(.vertical, 6)
+        .padding(.leading, 6)
+        .padding(.trailing, 28)
+        .frame(height: 30)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .onAppear {
             if tabManager.isActive(tab) {
                 tab
@@ -252,23 +260,15 @@ struct TabItem: View {
             }
         }
         .opacity(isDragging ? 0.0 : 1.0)
-        .background(backgroundColor, in: .rect(cornerRadius: 10))
+        .background(backgroundColor, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .stroke(isSelected ? Color.accentColor.opacity(0.85) : .clear, lineWidth: 1)
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .stroke(isSelected ? theme.sidebarCardEdge : .clear, lineWidth: 1)
         )
-        .overlay(alignment: .leading) {
-            if isSelected {
-                Capsule()
-                    .fill(Color.accentColor)
-                    .frame(width: 3, height: 20)
-                    .padding(.leading, 3)
-                    .transition(.scale.combined(with: .opacity))
-            }
-        }
+        .shadow(color: isSelected ? .black.opacity(0.06) : .clear, radius: 2, y: 1)
         .overlay(
             isDragging ?
-                ConditionallyConcentricRectangle(cornerRadius: 10)
+                ConditionallyConcentricRectangle(cornerRadius: 6)
                 .stroke(
                     theme.invertedSolidWindowBackgroundColor.opacity(0.25),
                     style: StrokeStyle(lineWidth: 1, dash: [5, 5])
@@ -278,13 +278,43 @@ struct TabItem: View {
         .background(
             PreciseHoverArea(isHovered: $isHovering)
         )
+        .overlay(
+            ImmediateTabInteraction(
+                onClick: handleTap,
+                onDrag: onDrag,
+                dragText: { tab.id.uuidString },
+                onHover: { hovering in
+                    if isHovering != hovering {
+                        isHovering = hovering
+                    }
+                },
+                ignoresTrailing: showsCloseButton ? 28 : 0
+            )
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        )
+        .overlay(alignment: .trailing) {
+            actionButton
+                .opacity(showsCloseButton ? 1 : 0)
+                .allowsHitTesting(showsCloseButton)
+                .animation(InterfaceMotion.hover(isHovering), value: isHovering)
+        }
+        .contentShape(Rectangle())
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction(.default, handleTap)
         .contextMenu { contextMenuItems }
-        .animation(.spring(response: 0.2, dampingFraction: 0.8), value: isDragging)
-        .animation(.easeInOut(duration: 0.14), value: isHovering)
-        .animation(.easeInOut(duration: 0.1), value: isSelected)
+        .animation(InterfaceMotion.standard, value: isDragging)
+        .animation(InterfaceMotion.hover(isHovering), value: isHovering)
+        .animation(InterfaceMotion.standard, value: isSelected)
         .geometryGroup()
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+
+    @ViewBuilder
+    private var audioMark: some View {
+        if let session = mediaController.session(for: tab.id), session.isPlaying {
+            TabAudioMark(muted: session.volume <= 0.001, color: textColor)
+        }
     }
 
     private var tabTitle: some View {
@@ -296,21 +326,17 @@ struct TabItem: View {
 
     private var backgroundColor: Color {
         if isDragging {
-            return theme.activeTabBackground.opacity(0.1)
+            return theme.sidebarCard.opacity(0.4)
         } else if isSelected {
-            return theme.activeTabBackground
+            return theme.sidebarCard
         } else if isHovering {
-            if colorScheme == .dark {
-                return theme.activeTabBackground.opacity(0.3)
-            } else {
-                return theme.activeTabBackground.opacity(0.1)
-            }
+            return theme.sidebarHover
         }
         return .clear
     }
 
     private var textColor: Color {
-        isSelected ? .white : theme.foreground
+        theme.foreground
     }
 
     @ViewBuilder
@@ -438,10 +464,31 @@ struct ActionButton: View {
                         .fill(isHovering ? Color.white.opacity(0.24) : Color.clear)
                 )
                 .clipShape(Circle())
+                .frame(width: 28, height: 30)
+                .contentShape(Rectangle())
                 .animation(.easeInOut(duration: 0.12), value: isHovering)
-                .contentShape(Circle())
         }
         .buttonStyle(TactileBarButtonStyle())
         .onHover { isHovering = $0 }
+    }
+}
+
+struct TabAudioMark: View {
+    var muted: Bool
+    var color: Color
+    var size: CGFloat = 11
+    var badge: Bool = false
+
+    var body: some View {
+        Image(systemName: muted ? "speaker.slash.fill" : "speaker.wave.2.fill")
+            .font(.system(size: size, weight: .semibold))
+            .foregroundStyle(badge ? Color.white : color.opacity(0.92))
+            .frame(width: badge ? size + 6 : size + 3, height: badge ? size + 6 : size + 3)
+            .background {
+                if badge {
+                    Circle().fill(Color.black.opacity(0.72))
+                }
+            }
+            .accessibilityLabel(muted ? "Muted" : "Playing audio")
     }
 }

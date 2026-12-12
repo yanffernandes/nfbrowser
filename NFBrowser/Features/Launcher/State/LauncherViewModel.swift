@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 @MainActor
@@ -75,6 +76,7 @@ class LauncherViewModel: ObservableObject {
 
         appendHistorySuggestions(histories, itemsCount: &itemsCount)
         appendAISuggestionsIfNeeded(text)
+        appendImportSuggestionIfNeeded(text)
 
         focusedElement = suggestions.first?.id ?? UUID()
     }
@@ -332,6 +334,27 @@ class LauncherViewModel: ObservableObject {
         suggestions.append(createAISuggestion(engineName: .chatgpt, query: text))
         suggestions.append(createAISuggestion(engineName: .claude, query: text))
         suggestions.append(createAISuggestion(engineName: .gemini, query: text))
+    }
+
+    private func appendImportSuggestionIfNeeded(_ text: String) {
+        let query = text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let triggers = [
+            "import", "importar", "trazer", "bookmark", "favorit",
+            "senha", "password", "histórico", "historico", "history"
+        ]
+        guard triggers.contains(where: { query.contains($0) }) else { return }
+        suggestions.insert(
+            LauncherSuggestion(
+                type: .suggestedQuery,
+                title: "Import from another browser",
+                icon: "square.and.arrow.down",
+                action: {
+                    let host = NSApp.keyWindow ?? NSApp.mainWindow
+                    NotificationCenter.default.post(name: .importBrowserData, object: host)
+                }
+            ),
+            at: 0
+        )
     }
 
     private func isAISuitableQuery(_ query: String) -> Bool {

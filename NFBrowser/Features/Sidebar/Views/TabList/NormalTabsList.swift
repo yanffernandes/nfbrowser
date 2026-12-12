@@ -17,6 +17,7 @@ struct NormalTabsList: View {
         ) -> Void
     let onAddNewTab: () -> Void
     @Query var containers: [TabContainer]
+    @Environment(\.theme) private var theme
     @EnvironmentObject var tabManager: TabManager
     @State private var previousTabIds: [UUID] = []
 
@@ -29,24 +30,22 @@ struct NormalTabsList: View {
     }
 
     var body: some View {
-        VStack(spacing: 8) {
+        VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 6) {
                 NewTabButton(addNewTab: onAddNewTab)
 
                 Button(action: {
                     if let container = tabManager.activeContainer {
                         let count = container.folders.count + 1
-                        withAnimation(.spring(response: 0.25, dampingFraction: 0.8)) {
+                        withAnimation(InterfaceMotion.standard) {
                             tabManager.createFolder(name: "Folder \(count)", in: container)
                         }
                     }
                 }) {
                     Image(systemName: "folder.badge.plus")
-                        .font(.system(size: 13))
-                        .foregroundColor(.secondary)
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(theme.mutedForeground)
                         .frame(width: 28, height: 28)
-                        .background(Color.secondary.opacity(0.1))
-                        .clipShape(RoundedRectangle(cornerRadius: 8))
                 }
                 .buttonStyle(.plain)
                 .help("New Folder")
@@ -68,7 +67,10 @@ struct NormalTabsList: View {
                         if let container = tabManager.activeContainer {
                             let newTab = tabManager.openTab(
                                 url: URL(string: "about:blank")!,
-                                historyManager: tabManager.historyManager ?? HistoryManager(modelContainer: tabManager.modelContainer, modelContext: tabManager.modelContext),
+                                historyManager: tabManager.historyManager ?? HistoryManager(
+                                    modelContainer: tabManager.modelContainer,
+                                    modelContext: tabManager.modelContext
+                                ),
                                 downloadManager: tabManager.downloadManager,
                                 isPrivate: false
                             )
@@ -88,6 +90,7 @@ struct NormalTabsList: View {
                     isSelected: tabManager.isActive(tab),
                     isDragging: draggedItem == tab.id,
                     onTap: { onSelect(tab) },
+                    onDrag: { onDrag(tab.id) },
                     onPinToggle: { onPinToggle(tab) },
                     onFavoriteToggle: { onFavoriteToggle(tab) },
                     onClose: { onClose(tab) },
@@ -95,7 +98,6 @@ struct NormalTabsList: View {
                     onMoveToContainer: { onMoveToContainer(tab, $0) },
                     availableContainers: containers
                 )
-                .onDrag { onDrag(tab.id) }
                 .onDrop(
                     of: [.text],
                     delegate: TabDropDelegate(
@@ -108,7 +110,7 @@ struct NormalTabsList: View {
                     insertion: .opacity.combined(with: .move(edge: .bottom)),
                     removal: .opacity
                 ))
-                .animation(.spring(response: 0.22, dampingFraction: 0.85), value: rootTabs.map(\.id))
+                .animation(InterfaceMotion.standard, value: rootTabs.map(\.id))
             }
         }
         .onDrop(

@@ -30,7 +30,15 @@ final class PreciseHoverNSView: NSView {
     private var tabCloseObserver: NSObjectProtocol?
     private var checkWorkItems: [DispatchWorkItem] = []
 
-    override var isFlipped: Bool { true }
+    override var isFlipped: Bool {
+        true
+    }
+
+    /// The tab catcher in front owns clicks. This plate only tracks the pointer,
+    /// including while rows slide under a cursor that is not moving.
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        nil
+    }
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)

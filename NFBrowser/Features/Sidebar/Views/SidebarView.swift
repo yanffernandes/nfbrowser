@@ -5,7 +5,7 @@ import SwiftUI
 
 struct SidebarView: View {
     @Environment(\.theme) private var theme
-    @Environment(\.window) var window: NSWindow?
+    @Environment(\.colorScheme) private var colorScheme
     @EnvironmentObject var tabManager: TabManager
     @EnvironmentObject var historyManager: HistoryManager
     @EnvironmentObject var downloadManager: DownloadManager
@@ -16,14 +16,10 @@ struct SidebarView: View {
     @EnvironmentObject var toolbarManager: ToolbarManager
 
     @Query var rawContainers: [TabContainer]
-    @Query(filter: nil, sort: [.init(\History.lastAccessedAt, order: .reverse)])
-    var histories: [History]
 
     private var containers: [TabContainer] {
         rawContainers.sorted(by: TabContainer.stableSort)
     }
-
-    private let columns = Array(repeating: GridItem(spacing: 10), count: 3)
 
     @ObserveInjection var inject
 
@@ -85,6 +81,13 @@ struct SidebarView: View {
             // Swipe-to-dismiss gesture on the whole sidebar when downloads is showing
             .simultaneousGesture(downloadsNavigationGesture(width: width))
         }
+        .background(
+            SpaceWash.fill(
+                for: privacyMode.isPrivate ? nil : tabManager.activeContainer?.id,
+                scheme: colorScheme
+            )
+        )
+        .animation(InterfaceMotion.standard, value: tabManager.activeContainer?.id)
         .enableInjection()
     }
 
@@ -122,12 +125,12 @@ struct SidebarView: View {
                     if value.translation.width > threshold
                         || value.predictedEndTranslation.width > threshold * 2
                     {
-                        withAnimation(.spring(response: 0.45, dampingFraction: 0.88)) {
+                        withAnimation(InterfaceMotion.standard) {
                             downloadManager.isShowingDownloadsHistory = false
                             dragOffset = 0
                         }
                     } else {
-                        withAnimation(.spring(response: 0.35, dampingFraction: 0.9)) {
+                        withAnimation(InterfaceMotion.standard) {
                             dragOffset = 0
                         }
                     }
@@ -135,12 +138,12 @@ struct SidebarView: View {
                     if -value.translation.width > threshold
                         || -value.predictedEndTranslation.width > threshold * 2
                     {
-                        withAnimation(.spring(response: 0.45, dampingFraction: 0.88)) {
+                        withAnimation(InterfaceMotion.standard) {
                             downloadManager.isShowingDownloadsHistory = true
                             dragOffset = 0
                         }
                     } else {
-                        withAnimation(.spring(response: 0.35, dampingFraction: 0.9)) {
+                        withAnimation(InterfaceMotion.standard) {
                             dragOffset = 0
                         }
                     }
@@ -171,7 +174,7 @@ struct SidebarView: View {
                     selectedContainer: container.name,
                     containers: containers
                 )
-                .padding(.horizontal, 10)
+                .padding(.horizontal, 8)
                 .environmentObject(tabManager)
                 .environmentObject(historyManager)
                 .environmentObject(downloadManager)
@@ -205,18 +208,11 @@ struct SidebarView: View {
                 trailing: 0
             )
         )
-        .onTapGesture(count: 2) {
-            toggleMaximizeWindow()
-        }
     }
 
     private func onContainerSelected(container: TabContainer) {
-        withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
+        withAnimation(InterfaceMotion.standard) {
             tabManager.activateContainer(container)
         }
-    }
-
-    private func toggleMaximizeWindow() {
-        window?.toggleMaximized()
     }
 }

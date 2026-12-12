@@ -29,18 +29,12 @@ struct FolderItemView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             // Folder header row
-            HStack(spacing: 6) {
-                // Expand / Collapse Chevron
+            HStack(spacing: 8) {
                 Image(systemName: "chevron.right")
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundColor(.secondary)
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(theme.mutedForeground)
                     .rotationEffect(.degrees(folder.isOpened ? 90 : 0))
-                    .frame(width: 14, height: 14)
-
-                // Folder Icon
-                Image(systemName: folder.isOpened ? "folder.fill" : "folder")
-                    .font(.system(size: 12))
-                    .foregroundColor(theme.accent)
+                    .frame(width: 16, height: 16)
 
                 if isRenaming {
                     TextField("Folder name", text: $newFolderName, onCommit: {
@@ -51,48 +45,57 @@ struct FolderItemView: View {
                     .font(.system(size: 12, weight: .medium))
                 } else {
                     Text(folder.name)
-                        .font(.system(size: 12, weight: .semibold))
+                        .font(.system(size: 13))
                         .foregroundColor(theme.foreground)
                         .lineLimit(1)
                 }
 
                 Spacer()
 
-                // Count badge
                 if !sortedTabs.isEmpty {
                     Text("\(sortedTabs.count)")
-                        .font(.system(size: 10, weight: .bold))
-                        .foregroundColor(.secondary)
-                        .padding(.horizontal, 5)
-                        .padding(.vertical, 1)
-                        .background(Color.secondary.opacity(0.12))
-                        .clipShape(Capsule())
-                }
-
-                // Quick add tab button on hover
-                if isHovering {
-                    Button(action: { onAddNewTabInFolder(folder) }) {
-                        Image(systemName: "plus")
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundColor(.secondary)
-                            .frame(width: 18, height: 18)
-                    }
-                    .buttonStyle(.plain)
-                    .help("New Tab in “\(folder.name)”")
+                        .font(.system(size: 11, weight: .medium).monospacedDigit())
+                        .foregroundStyle(theme.mutedForeground)
                 }
             }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 5)
+            .padding(.leading, 6)
+            .padding(.trailing, 28)
+            .frame(height: 30)
             .background(
-                RoundedRectangle(cornerRadius: 8)
-                    .fill(isHovering ? theme.foreground.opacity(0.05) : Color.clear)
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(isHovering ? theme.sidebarHover : Color.clear)
             )
             .contentShape(Rectangle())
-            .onHover { isHovering = $0 }
-            .onTapGesture {
-                withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
-                    tabManager.toggleFolder(folder)
+            .overlay {
+                if !isRenaming {
+                    ImmediateTabInteraction(
+                        onClick: {
+                            withAnimation(InterfaceMotion.standard) {
+                                tabManager.toggleFolder(folder)
+                            }
+                        },
+                        onHover: { hovering in
+                            if isHovering != hovering {
+                                isHovering = hovering
+                            }
+                        },
+                        ignoresTrailing: isHovering ? 28 : 0
+                    )
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
+            }
+            .overlay(alignment: .trailing) {
+                Button(action: { onAddNewTabInFolder(folder) }) {
+                    Image(systemName: "plus")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundColor(.secondary)
+                        .frame(width: 28, height: 30)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .opacity(isHovering ? 1 : 0)
+                .allowsHitTesting(isHovering)
+                .help("New Tab in “\(folder.name)”")
             }
             .contextMenu {
                 Button(action: { onAddNewTabInFolder(folder) }) {
@@ -123,13 +126,14 @@ struct FolderItemView: View {
 
             // Tabs inside folder when open
             if folder.isOpened {
-                VStack(spacing: 4) {
+                VStack(spacing: 2) {
                     ForEach(sortedTabs) { tab in
                         TabItem(
                             tab: tab,
                             isSelected: tabManager.isActive(tab),
                             isDragging: draggedItem == tab.id,
                             onTap: { onSelect(tab) },
+                            onDrag: { onDrag(tab.id) },
                             onPinToggle: { onPinToggle(tab) },
                             onFavoriteToggle: { onFavoriteToggle(tab) },
                             onClose: { onClose(tab) },
@@ -137,13 +141,11 @@ struct FolderItemView: View {
                             onMoveToContainer: { onMoveToContainer(tab, $0) },
                             availableContainers: containers
                         )
-                        .onDrag { onDrag(tab.id) }
                         .padding(.leading, 14)
                     }
                 }
                 .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
-        .padding(.vertical, 2)
     }
 }

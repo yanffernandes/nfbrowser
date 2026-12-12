@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import WebKit
 
 final class BrowserPageHostView: NSView {
     private(set) weak var hostedContentView: NSView?
@@ -18,50 +19,122 @@ final class BrowserPageHostView: NSView {
 
     func host(contentView newContentView: NSView?) {
         let previousContentView = hostedContentView
-        let isSameContentView = previousContentView === newContentView
 
-        if isSameContentView, newContentView?.superview === self {
+        if previousContentView === newContentView, newContentView?.superview === self {
+            reveal(newContentView)
             updateHostedContentViewFrame()
             return
         }
 
         let shouldRestoreFirstResponder = shouldTransferFirstResponder(from: previousContentView)
 
-        if isSameContentView {
-            hostedContentView = nil
-        } else {
-            detachHostedContentView()
+        // Leave the outgoing page in this window. `isHidden` tells WebKit and Chromium
+        // the page is gone, and the next show waits on a fresh frame — about a second.
+        // Alpha keeps the layer attached, so the switch is just which view is in front.
+        if let previousContentView, previousContentView.superview === self {
+            park(previousContentView)
         }
 
         guard let newContentView else {
+            detachAllHostedContentViews()
             refreshHostingLayout()
             return
         }
 
-        configure(contentView: newContentView)
-
-        if let previousHost = newContentView.superview as? BrowserPageHostView,
-           previousHost !== self
-        {
-            previousHost.releaseHostedContentView(newContentView)
-        }
-
-        if newContentView.superview !== self {
-            if newContentView.superview != nil {
-                newContentView.removeFromSuperview()
-            }
-            addSubview(newContentView)
-        }
-
-        newContentView.frame = bounds
+        attach(newContentView)
+        reveal(newContentView)
         hostedContentView = newContentView
-
         needsLayout = true
         newContentView.needsLayout = true
 
         if shouldRestoreFirstResponder {
             window?.makeFirstResponder(newContentView)
         }
+    }
+
+    private func park(_ view: NSView) {
+        view.wantsLayer = true
+        view.isHidden = false
+        view.alphaValue = 0
+        // The page stays in the window, so a playing video would keep making sound.
+        // Wait briefly so picture-in-picture can claim it, then pause what is left.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak view] in
+            guard let view, view.alphaValue == 0, !view.isHidden else { return }
+            Self.evaluate(Self.holdMediaScript, in: view)
+        }
+    }
+
+    private func reveal(_ view: NSView?) {
+        guard let view else { return }
+        view.wantsLayer = true
+        view.isHidden = false
+        view.alphaValue = 1
+        if view.superview === self {
+            view.frame = bounds
+        }
+        bringToFront(view)
+        Self.evaluate(Self.resumeMediaScript, in: view)
+    }
+
+    private static let holdMediaScript = """
+    (function() {
+        if (document.pictureInPictureElement) return;
+        var nodes = document.querySelectorAll('video, audio');
+        for (var i = 0; i < nodes.length; i++) {
+            var el = nodes[i];
+            if (!el.paused && !el.__nfbHeld) {
+                el.__nfbHeld = true;
+                el.pause();
+            }
+        }
+    })();
+    """
+
+    private static let resumeMediaScript = """
+    (function() {
+        var nodes = document.querySelectorAll('video, audio');
+        for (var i = 0; i < nodes.length; i++) {
+            var el = nodes[i];
+            if (!el.__nfbHeld) continue;
+            el.__nfbHeld = false;
+            var play = el.play();
+            if (play && play.catch) play.catch(function() {});
+        }
+    })();
+    """
+
+    private static func evaluate(_ script: String, in view: NSView) {
+        if let webView = view as? WKWebView {
+            webView.evaluateJavaScript(script, completionHandler: nil)
+            return
+        }
+        if let chromium = view as? NFChromiumBrowserView {
+            chromium.evaluateJavaScript(script, completion: nil)
+        }
+    }
+
+    /// Puts `view` in front of the parked pages. It is already in this window, so
+    /// AppKit only reorders the subviews and does not hide the page.
+    private func bringToFront(_ view: NSView) {
+        guard view.superview === self, subviews.last !== view else { return }
+        addSubview(view)
+    }
+
+    private func attach(_ view: NSView) {
+        configure(contentView: view)
+
+        if let previousHost = view.superview as? BrowserPageHostView, previousHost !== self {
+            previousHost.releaseHostedContentView(view)
+        }
+
+        if view.superview !== self {
+            if view.superview != nil {
+                view.removeFromSuperview()
+            }
+            addSubview(view)
+        }
+
+        view.frame = bounds
     }
 
     override func setFrameSize(_ newSize: NSSize) {
@@ -99,7 +172,8 @@ final class BrowserPageHostView: NSView {
         contentView.wantsLayer = true
         contentView.autoresizingMask = [.width, .height]
         // Do NOT force isOpaque or drawsAsynchronously on the hosted web view.
-        // Doing so causes hardware-accelerated video surfaces to drop frames or flash black during hover/compositing passes.
+        // Doing so causes hardware-accelerated video surfaces to drop frames or flash black during hover/compositing
+        // passes.
     }
 
     private func detachHostedContentView() {
@@ -114,12 +188,20 @@ final class BrowserPageHostView: NSView {
         self.hostedContentView = nil
     }
 
-    private func releaseHostedContentView(_ contentView: NSView) {
-        guard hostedContentView === contentView else {
-            return
+    private func detachAllHostedContentViews() {
+        for subview in subviews {
+            subview.removeFromSuperview()
         }
+        hostedContentView = nil
+    }
 
-        detachHostedContentView()
+    func releaseHostedContentView(_ contentView: NSView) {
+        if hostedContentView === contentView {
+            hostedContentView = nil
+        }
+        if contentView.superview === self {
+            contentView.removeFromSuperview()
+        }
         refreshHostingLayout()
     }
 
@@ -167,7 +249,7 @@ struct BrowserPageView: NSViewRepresentable {
     }
 
     static func dismantleNSView(_ nsView: BrowserPageHostView, coordinator: Coordinator) {
-        nsView.host(contentView: nil)
+        // Keep hosted views attached so tab switching is instantaneous
     }
 
     final class Coordinator: NSObject {

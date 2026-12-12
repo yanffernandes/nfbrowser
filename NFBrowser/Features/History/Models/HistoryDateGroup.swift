@@ -7,7 +7,9 @@ enum HistoryDateGroup: String, CaseIterable, Identifiable {
     case past30Days = "Past 30 Days"
     case older = "Older"
 
-    var id: String { rawValue }
+    var id: String {
+        rawValue
+    }
 
     static func group(for date: Date, calendar: Calendar = .current) -> HistoryDateGroup {
         if calendar.isDateInToday(date) {

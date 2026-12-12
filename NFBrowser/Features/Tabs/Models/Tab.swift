@@ -23,7 +23,7 @@ class Tab: ObservableObject, Identifiable {
     var urlString: String
     var savedURL: URL?
     var title: String
-    var customTitle: String? = nil
+    var customTitle: String?
     var favicon: URL? // Add favicon property
     var createdAt: Date
     var lastAccessedAt: Date?
@@ -41,7 +41,7 @@ class Tab: ObservableObject, Identifiable {
     var backgroundColorHex: String = "#000000"
 
     //    @Transient @Published var backgroundColor: Color = Color(.black)
-    @Transient var isPlayingMedia: Bool = false
+    @Transient @Published var isPlayingMedia: Bool = false
     @Transient var isLoading: Bool = false
     @Transient @Published var backgroundColor: Color = .black
     @Transient var historyManager: HistoryManager?
@@ -175,8 +175,9 @@ class Tab: ObservableObject, Identifiable {
     }
 
     func updateHeaderColor() {
+        guard !colorUpdated else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
-            guard let self, let page = self.browserPage, !page.isLoading else { return }
+            guard let self, !self.colorUpdated, let page = self.browserPage, !page.isLoading else { return }
             self.pageDelegate?.takeSnapshotAfterLoad(page)
         }
     }
@@ -228,7 +229,9 @@ class Tab: ObservableObject, Identifiable {
         isPrivate: Bool
     ) {
         // Avoid double initialization
-        if browserPage != nil { return }
+        if browserPage != nil {
+            return
+        }
 
         if passwordCoordinator == nil {
             passwordCoordinator = PasswordAutofillCoordinator(tab: self)
@@ -258,7 +261,11 @@ class Tab: ObservableObject, Identifiable {
         self.setupBrowserPageDelegate(for: page)
         self.syncBackgroundColorFromHex()
         // Load page immediately without artificial dispatch delay
-        let url = if self.type != .normal { self.savedURL } else { self.url }
+        let url = if self.type != .normal {
+            self.savedURL
+        } else {
+            self.url
+        }
         page.load(URLRequest(url: url ?? self.url))
         self.isWebViewReady = true
     }

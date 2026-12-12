@@ -133,6 +133,68 @@ struct Theme: Equatable {
     var github: Color {
         colorScheme == .dark ? .white : Color(hex: "#181717")
     }
+
+    /// The tab you're on: a light card of the sidebar, with the title left in its own ink.
+    var sidebarCard: Color {
+        colorScheme == .dark ? Color.white.opacity(0.18) : Color.white.opacity(0.96)
+    }
+
+    var sidebarCardEdge: Color {
+        colorScheme == .dark ? Color.white.opacity(0.12) : Color.black.opacity(0.08)
+    }
+
+    var sidebarHover: Color {
+        colorScheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.05)
+    }
+
+    var sidebarField: Color {
+        colorScheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.04)
+    }
+}
+
+/// Short motion that eases out and does not bounce. Hover arrives at once and fades as the pointer leaves.
+enum InterfaceMotion {
+    static let hoverOut = Animation.easeOut(duration: 0.15)
+    static let standard = Animation.easeOut(duration: 0.20)
+    static let press = Animation.easeOut(duration: 0.18)
+
+    static func hover(_ hovering: Bool) -> Animation? {
+        hovering ? nil : hoverOut
+    }
+}
+
+/// A quiet color for each space, stable for that space. The sidebar wears it; the page does not.
+enum SpaceWash {
+    private static let hues: [Double] = [0.585, 0.29, 0.11, 0.935, 0.765, 0.46, 0.055]
+
+    static func fill(for id: UUID?, scheme: ColorScheme) -> Color {
+        guard let id else {
+            return scheme == .dark ? Color(hex: "#1F1F21") : Color(hex: "#E4E4E2")
+        }
+        let hue = hue(for: id)
+        if scheme == .dark {
+            return Color(hue: hue, saturation: 0.45, brightness: 0.30)
+        }
+        return Color(hue: hue, saturation: 0.16, brightness: 0.93)
+    }
+
+    static func accent(for id: UUID, scheme: ColorScheme) -> Color {
+        let hue = hue(for: id)
+        if scheme == .dark {
+            return Color(hue: hue, saturation: 0.45, brightness: 0.82)
+        }
+        return Color(hue: hue, saturation: 0.42, brightness: 0.52)
+    }
+
+    private static func hue(for id: UUID) -> Double {
+        let bytes = withUnsafeBytes(of: id.uuid) { Array($0) }
+        var hash: UInt32 = 2_166_136_261
+        for byte in bytes {
+            hash ^= UInt32(byte)
+            hash &*= 16_777_619
+        }
+        return hues[Int(hash % UInt32(hues.count))]
+    }
 }
 
 private struct ThemeKey: EnvironmentKey {

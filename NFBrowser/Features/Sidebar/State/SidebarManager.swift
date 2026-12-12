@@ -10,9 +10,17 @@ class SidebarManager: ObservableObject {
     @AppStorage("ui.sidebar.hidden") var isSidebarHidden: Bool = false
     @AppStorage("ui.sidebar.position") var sidebarPosition: SidebarPosition = .primary
 
-    @Published var primaryFraction = FractionHolder.usingUserDefaults(0.2, key: "ui.sidebar.fraction.primary")
-    @Published var secondaryFraction = FractionHolder.usingUserDefaults(0.2, key: "ui.sidebar.fraction.secondary")
+    @Published var primaryFraction = FractionHolder.usingUserDefaults(0.24, key: "ui.sidebar.fraction.primary")
+    @Published var secondaryFraction = FractionHolder.usingUserDefaults(0.24, key: "ui.sidebar.fraction.secondary")
     @Published var hiddenSidebar = SideHolder.usingUserDefaults(key: "ui.sidebar.visibility")
+
+    init() {
+        let saved = UserDefaults.standard.value(forKey: "ui.sidebar.fraction.primary") as? CGFloat
+        if saved == nil || (saved ?? 0) < 0.20 {
+            UserDefaults.standard.set(0.24, forKey: "ui.sidebar.fraction.primary")
+            primaryFraction.value = 0.24
+        }
+    }
 
     var currentFraction: FractionHolder {
         sidebarPosition == .primary ? primaryFraction : secondaryFraction
@@ -24,7 +32,7 @@ class SidebarManager: ObservableObject {
 
     func toggleSidebar() {
         let targetSide = sidebarPosition == .primary ? SplitSide.primary : .secondary
-        withAnimation(.spring(response: 0.2, dampingFraction: 1.0)) {
+        withAnimation(InterfaceMotion.standard) {
             hiddenSidebar.side = (hiddenSidebar.side == targetSide) ? nil : targetSide
             updateSidebarHidden()
         }

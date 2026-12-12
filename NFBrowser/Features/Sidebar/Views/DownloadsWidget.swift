@@ -19,7 +19,7 @@ struct DownloadsWidget: View {
 
     var body: some View {
         Button {
-            withAnimation(.spring(response: 0.45, dampingFraction: 0.88)) {
+            withAnimation(InterfaceMotion.standard) {
                 downloadManager.isShowingDownloadsHistory.toggle()
             }
         } label: {
@@ -49,13 +49,9 @@ struct DownloadsWidget: View {
             .frame(width: 28, height: 28)
             .background(isHovered ? theme.invertedSolidWindowBackgroundColor.opacity(0.12) : .clear)
             .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-            .animation(.spring(response: 0.25, dampingFraction: 0.8), value: isHovered)
+            .animation(InterfaceMotion.hover(isHovered), value: isHovered)
         }
         .buttonStyle(TactileBarButtonStyle())
-        .onHover { hovering in
-            withAnimation(.spring(response: 0.25, dampingFraction: 0.8)) {
-                isHovered = hovering
-            }
-        }
+        .onHover { isHovered = $0 }
     }
 }

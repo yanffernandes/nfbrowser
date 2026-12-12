@@ -5,26 +5,13 @@ struct EmptyPinnedTabs: View {
     @State private var isTargeted = false
 
     var body: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "pin")
-                .font(.system(size: 12))
-                .foregroundColor(theme.mutedForeground)
-
-            Text("Drop here to pin a tab")
-                .font(.system(size: 12, weight: .medium))
-                .foregroundColor(theme.mutedForeground)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(8)
-        .background(theme.invertedSolidWindowBackgroundColor.opacity(0.07))
-        .cornerRadius(10)
-        .overlay(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .stroke(
-                    theme.invertedSolidWindowBackgroundColor.opacity(0.25),
-                    style: StrokeStyle(lineWidth: 1, dash: [5, 5])
-                )
-        )
-        .onHover { isTargeted = $0 }
+        Text("Drop a tab here to pin it")
+            .font(.system(size: 12))
+            .foregroundStyle(theme.mutedForeground)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.leading, 6)
+            .padding(.vertical, 6)
+            .background(isTargeted ? theme.sidebarHover : .clear, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .onHover { isTargeted = $0 }
     }
 }

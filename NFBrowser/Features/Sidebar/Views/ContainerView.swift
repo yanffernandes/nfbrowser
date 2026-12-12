@@ -14,23 +14,19 @@ struct ContainerView: View {
     @State private var draggedItem: UUID?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: 12) {
             if toolbarManager.isToolbarHidden {
                 SidebarURLDisplay()
             }
             if !privacyMode.isPrivate {
                 // Space Header: Name and Engine Badge
                 HStack(alignment: .center, spacing: 8) {
-                    Image(systemName: container.systemImage)
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(theme.foreground)
-
                     Text(container.name)
-                        .font(.system(size: 14, weight: .semibold))
+                        .font(.system(size: 24, weight: .light))
                         .foregroundColor(theme.foreground)
                         .lineLimit(1)
 
-                    Spacer()
+                    Spacer(minLength: 8)
 
                     // Engine Badge
                     HStack(spacing: 4) {
@@ -53,27 +49,19 @@ struct ContainerView: View {
                     )
                     .clipShape(Capsule())
                 }
-                .padding(.horizontal, 4)
                 .padding(.top, 2)
 
-                VStack(alignment: .leading, spacing: 8) {
-                    SidebarTabSectionHeader(
-                        title: "Favorites",
-                        count: favoriteTabs.count,
-                        systemImage: "star.fill"
-                    )
-                    FavTabsGrid(
-                        tabs: favoriteTabs,
-                        draggedItem: $draggedItem,
-                        onDrag: dragTab,
-                        selectedContainerId: selectedContainer,
-                        onSelect: selectTab,
-                        onFavoriteToggle: toggleFavorite,
-                        onClose: removeTab,
-                        onDuplicate: duplicateTab,
-                        onMoveToContainer: moveTab
-                    )
-                }
+                FavTabsGrid(
+                    tabs: favoriteTabs,
+                    draggedItem: $draggedItem,
+                    onDrag: dragTab,
+                    selectedContainerId: selectedContainer,
+                    onSelect: selectTab,
+                    onFavoriteToggle: toggleFavorite,
+                    onClose: removeTab,
+                    onDuplicate: duplicateTab,
+                    onMoveToContainer: moveTab
+                )
             } else {
                 VStack(alignment: .center, spacing: 8) {
                     Text("Private Browsing")
@@ -95,7 +83,7 @@ struct ContainerView: View {
             }
 
             ScrollView(.vertical, showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 16) {
+                VStack(alignment: .leading, spacing: 14) {
                     if !privacyMode.isPrivate {
                         PinnedTabsList(
                             tabs: pinnedTabs,
@@ -109,12 +97,10 @@ struct ContainerView: View {
                             onMoveToContainer: moveTab,
                             containers: containers
                         )
-                        Divider()
                     }
                     SidebarTabSectionHeader(
                         title: "Open tabs",
-                        count: normalTabs.count,
-                        systemImage: "rectangle.stack"
+                        count: normalTabs.count
                     )
                     NormalTabsList(
                         tabs: normalTabs,
@@ -207,25 +193,21 @@ struct ContainerView: View {
 struct SidebarTabSectionHeader: View {
     let title: String
     let count: Int
-    let systemImage: String
 
     @Environment(\.theme) private var theme
 
     var body: some View {
-        HStack(spacing: 7) {
-            Image(systemName: systemImage)
-                .font(.system(size: 11, weight: .semibold))
+        HStack(spacing: 6) {
             Text(title)
-                .font(.system(size: 12, weight: .semibold))
+                .font(.system(size: 11, weight: .medium))
             Spacer(minLength: 8)
             Text(count.formatted())
-                .font(.system(size: 10, weight: .medium, design: .rounded).monospacedDigit())
-                .padding(.horizontal, 6)
-                .padding(.vertical, 2)
-                .background(theme.mutedBackground, in: Capsule())
+                .font(.system(size: 11, weight: .medium).monospacedDigit())
         }
         .foregroundStyle(theme.mutedForeground)
-        .padding(.horizontal, 4)
+        .padding(.leading, 6)
+        .padding(.trailing, 8)
+        .frame(height: 22)
         .accessibilityElement(children: .combine)
     }
 }

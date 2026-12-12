@@ -117,7 +117,7 @@ enum OraBrowserScripts {
         const headElement = document.head || document.querySelector('head');
         if (headElement) {
             const headObserver = new MutationObserver(() => notifyChange());
-            headObserver.observe(headElement, { childList: true, subtree: true });
+            headObserver.observe(headElement, { childList: true });
         }
 
         try {
@@ -136,18 +136,26 @@ enum OraBrowserScripts {
             };
         } catch (e) {}
 
-        setInterval(() => notifyChange(), 500);
+        setInterval(() => notifyChange(), 2000);
         window.addEventListener('popstate', () => notifyChange(true));
         notifyChange(true);
 
         let currentHoverUrl = '';
+        let hoverDebounce = null;
         function postHover(url) {
             const normalized = url || '';
             if (normalized === currentHoverUrl) {
                 return;
             }
             currentHoverUrl = normalized;
-            post('linkHover', normalized);
+            clearTimeout(hoverDebounce);
+            if (!normalized) {
+                post('linkHover', '');
+            } else {
+                hoverDebounce = setTimeout(() => {
+                    post('linkHover', normalized);
+                }, 40);
+            }
         }
 
         function onMouseOver(event) {
@@ -221,13 +229,25 @@ enum OraBrowserScripts {
             });
         }
 
-        const stateFrom = (element) => ({
-            type: 'state',
-            wasPlayed: element && element.__oraWasPlayed,
-            state: element && !element.paused ? 'playing' : 'paused',
-            volume: element ? (element.muted ? 0 : element.volume) : undefined,
-            title: document.title
-        });
+        function anyPlaying() {
+            for (const element of document.querySelectorAll('video, audio')) {
+                if (!element.paused && !element.ended) return element;
+            }
+            return null;
+        }
+
+        function postPlayback(fallback) {
+            const active = anyPlaying();
+            const source = active || fallback;
+            if (!source) return;
+            post({
+                type: 'state',
+                wasPlayed: !!(source.__oraWasPlayed || active),
+                state: active ? 'playing' : 'paused',
+                volume: source.muted ? 0 : source.volume,
+                title: document.title
+            });
+        }
 
         function watchRemoval(element, callback) {
             const observer = new MutationObserver((mutations) => {
@@ -247,22 +267,34 @@ enum OraBrowserScripts {
 
         function attach(element) {
             if (!element || element.__oraAttached) return;
+            if (element.tagName !== 'VIDEO' && element.tagName !== 'AUDIO') return;
             element.__oraAttached = true;
-            const update = () => post(stateFrom(element));
+            const update = () => postPlayback(element);
             element.addEventListener('play', () => {
-                update();
                 element.__oraWasPlayed = true;
+                update();
+            });
+            element.addEventListener('playing', () => {
+                element.__oraWasPlayed = true;
+                update();
             });
             element.addEventListener('pause', update);
-            element.addEventListener('ended', () => post({ type: 'ended' }));
-            element.addEventListener('volumechange', () =>
-                post({ type: 'volume', volume: element.muted ? 0 : element.volume })
-            );
-            if (!element.paused) {
+            element.addEventListener('ended', () => settle('ended'));
+            element.addEventListener('volumechange', () => {
+                const active = anyPlaying() || element;
+                post({ type: 'volume', volume: active.muted ? 0 : active.volume });
+                update();
+            });
+            if (!element.paused && !element.ended) {
                 element.__oraWasPlayed = true;
                 update();
             }
-            watchRemoval(element, () => post({ type: 'removed' }));
+            watchRemoval(element, () => settle('removed'));
+        }
+
+        function settle(type) {
+            const active = anyPlaying();
+            if (active) postPlayback(active); else post({ type });
         }
 
         function scan() {
@@ -274,21 +306,25 @@ enum OraBrowserScripts {
         function debouncedScan() {
             if (scanPending) return;
             scanPending = true;
-            if (typeof requestAnimationFrame !== 'undefined') {
-                requestAnimationFrame(() => {
-                    scanPending = false;
-                    scan();
-                });
-            } else {
-                setTimeout(() => {
-                    scanPending = false;
-                    scan();
-                }, 32);
-            }
+            setTimeout(() => {
+                scanPending = false;
+                scan();
+            }, 400);
+        }
+
+        function onMediaActivity(event) {
+            const element = event.target;
+            if (!element || (element.tagName !== 'VIDEO' && element.tagName !== 'AUDIO')) return;
+            attach(element);
+        }
+
+        for (const eventName of ['play', 'playing', 'pause', 'volumechange', 'ended']) {
+            document.addEventListener(eventName, onMediaActivity, true);
         }
 
         const observer = new MutationObserver(debouncedScan);
-        observer.observe(document.documentElement, { childList: true, subtree: true });
+        const mediaRoot = document.body || document.documentElement;
+        if (mediaRoot) observer.observe(mediaRoot, { childList: true, subtree: true });
         scan();
 
         window.__oraMedia = {

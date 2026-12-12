@@ -1,3 +1,4 @@
+import AppKit
 import SwiftData
 import SwiftUI
 
@@ -5,6 +6,8 @@ struct ContainerSwitcher: View {
     let onContainerSelected: (TabContainer) -> Void
 
     @Environment(\.theme) private var theme
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.window) private var window: NSWindow?
     @EnvironmentObject var tabManager: TabManager
     @EnvironmentObject var dialogManager: DialogManager
     @Query var containers: [TabContainer]
@@ -41,7 +44,7 @@ struct ContainerSwitcher: View {
                     }
                     .onChange(of: tabManager.activeContainer?.id) { _, newId in
                         if let newId {
-                            withAnimation(.spring(response: 0.25, dampingFraction: 0.8)) {
+                            withAnimation(InterfaceMotion.standard) {
                                 proxy.scrollTo(newId, anchor: .center)
                             }
                         }
@@ -101,16 +104,23 @@ struct ContainerSwitcher: View {
                             .stroke(theme.invertedSolidWindowBackgroundColor.opacity(0.15), lineWidth: 1)
                         : nil
                 )
+                .overlay(alignment: .bottom) {
+                    if isActive {
+                        Capsule()
+                            .fill(SpaceWash.accent(for: container.id, scheme: colorScheme))
+                            .frame(width: 12, height: 3)
+                            .padding(.bottom, 2)
+                    }
+                }
                 .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         }
         .buttonStyle(TactileBarButtonStyle())
         .help(container.name)
         .accessibilityLabel(container.name)
-        .animation(.spring(response: 0.25, dampingFraction: 0.8), value: isActive || isHovered)
+        .animation(InterfaceMotion.hover(isHovered), value: isHovered)
+        .animation(InterfaceMotion.standard, value: isActive)
         .onHover { isHovering in
-            withAnimation(.spring(response: 0.25, dampingFraction: 0.8)) {
-                hoveredContainer = isHovering ? container.id : nil
-            }
+            hoveredContainer = isHovering ? container.id : nil
         }
         .contextMenu {
             Menu("Ícone") {
@@ -138,6 +148,11 @@ struct ContainerSwitcher: View {
             }
 
             Divider()
+
+            Button("Import from Another Browser…") {
+                let host = window ?? NSApp.keyWindow ?? NSApp.mainWindow
+                NotificationCenter.default.post(name: .importBrowserData, object: host)
+            }
 
             Button("Edit Space") {
                 dialogManager.show { id in

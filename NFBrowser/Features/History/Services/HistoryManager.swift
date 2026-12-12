@@ -62,20 +62,62 @@ class HistoryManager: ObservableObject {
         historyRevision += 1
     }
 
+    /// Pages brought over from another browser. A URL already in this space stays, unless the imported visit is newer.
+    func importVisits(_ visits: [BrowserImportBatch.Visit], container: TabContainer) -> Int {
+        let containerId = container.id
+        let existing = (try? modelContext.fetch(
+            FetchDescriptor<History>(predicate: #Predicate { $0.container?.id == containerId })
+        )) ?? []
+        var byURL = Dictionary(existing.map { ($0.urlString, $0) }, uniquingKeysWith: { first, _ in first })
+        var inserted = 0
+
+        for visit in visits where ImportURL.shouldRecord(visit.url) {
+            let key = visit.url.absoluteString
+            if let current = byURL[key] {
+                guard visit.date > current.lastAccessedAt else { continue }
+                current.lastAccessedAt = visit.date
+                current.visitCount = max(current.visitCount, visit.count)
+                if !visit.title.isEmpty {
+                    current.title = visit.title
+                }
+                continue
+            }
+
+            let host = visit.url.host ?? ""
+            let favicon = FaviconService.shared.faviconURL(for: host) ?? visit.url
+            let title = visit.title.isEmpty ? (visit.url.host ?? visit.url.absoluteString) : visit.title
+            let entry = History(
+                url: visit.url,
+                title: title,
+                faviconURL: favicon,
+                createdAt: visit.date,
+                lastAccessedAt: visit.date,
+                visitCount: max(visit.count, 1),
+                container: container
+            )
+            modelContext.insert(entry)
+            byURL[key] = entry
+            inserted += 1
+        }
+
+        try? modelContext.save()
+        historyRevision += 1
+        return inserted
+    }
+
     func search(_ text: String, activeContainerId: UUID) -> [History] {
         searchAll(text, containerId: activeContainerId)
     }
 
     func searchAll(_ text: String = "", containerId: UUID? = nil) -> [History] {
         let trimmedText = text.trimmingCharacters(in: .whitespaces)
-        let descriptor: FetchDescriptor<History>
-        if let containerId {
-            descriptor = FetchDescriptor<History>(
+        let descriptor = if let containerId {
+            FetchDescriptor<History>(
                 predicate: #Predicate { $0.container?.id == containerId },
                 sortBy: [SortDescriptor(\.lastAccessedAt, order: .reverse)]
             )
         } else {
-            descriptor = FetchDescriptor<History>(
+            FetchDescriptor<History>(
                 sortBy: [SortDescriptor(\.lastAccessedAt, order: .reverse)]
             )
         }

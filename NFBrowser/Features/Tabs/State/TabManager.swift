@@ -77,6 +77,8 @@ class TabManager: ObservableObject {
     private var cleanupTimer: Timer?
     private var recentlyClosedTabs: [ClosedTabSnapshot] = []
     private let maxRecentlyClosedTabs = 5
+    private var accessStampItem: DispatchWorkItem?
+    private var accessStampTabID: UUID?
 
     init(
         modelContainer: ModelContainer,
@@ -203,14 +205,40 @@ class TabManager: ObservableObject {
             let newContainer = createContainer()
             activeContainer = newContainer
         }
+        if let target = activeContainer {
+            prewarmTabs(in: target)
+        }
         warmFavicons(for: containers)
+    }
+
+    func prewarmTabs(in container: TabContainer) {
+        let tabsToWarm = container.tabs.filter { !$0.isWebViewReady && ($0.type == .fav || $0.type == .pinned) }
+        guard !tabsToWarm.isEmpty else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
+            guard let self else { return }
+            for tab in tabsToWarm.prefix(6) {
+                tab.restoreTransientState(
+                    historyManager: tab.historyManager ?? HistoryManager(
+                        modelContainer: self.modelContainer,
+                        modelContext: self.modelContext
+                    ),
+                    downloadManager: tab.downloadManager ?? DownloadManager(
+                        modelContainer: self.modelContainer,
+                        modelContext: self.modelContext
+                    ),
+                    tabManager: self,
+                    isPrivate: tab.isPrivate
+                )
+            }
+        }
     }
 
     private func warmFavicons(for containers: [TabContainer]) {
         Task(priority: .utility) {
             for container in containers {
                 for tab in container.tabs {
-                    let hasLocalFile = tab.faviconLocalFile.map { FileManager.default.fileExists(atPath: $0.path) } ?? false
+                    let hasLocalFile = tab.faviconLocalFile
+                        .map { FileManager.default.fileExists(atPath: $0.path) } ?? false
                     let host = tab.url.host ?? ""
                     let domain = host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
                     guard !domain.isEmpty else { continue }
@@ -218,14 +246,14 @@ class TabManager: ObservableObject {
                     let domainURL = FaviconService.shared.persistentURL(forDomain: domain)
                     let hasDomainFile = FileManager.default.fileExists(atPath: domainURL.path)
 
-                    if !hasLocalFile && hasDomainFile {
+                    if !hasLocalFile, hasDomainFile {
                         await MainActor.run {
                             tab.faviconLocalFile = domainURL
                         }
                         continue
                     }
 
-                    if !hasLocalFile && !hasDomainFile {
+                    if !hasLocalFile, !hasDomainFile {
                         if let faviconURL = tab.favicon, FaviconService.shared.isLikelyImageURL(faviconURL) {
                             let saveURL = FaviconService.shared.persistentURL(forTabId: tab.id)
                             FaviconService.shared.downloadAndCacheFavicon(
@@ -333,6 +361,7 @@ class TabManager: ObservableObject {
             activeTab = nil
         }
 
+        prewarmTabs(in: container)
         try? modelContext.save()
     }
 
@@ -519,7 +548,11 @@ class TabManager: ObservableObject {
 
         let engine = BrowserEngine.shared
         let engineKind = container.engineKind
-        let profile = engine.makeProfile(engineKind: engineKind, identifier: container.id, isPrivate: parentTab.isPrivate)
+        let profile = engine.makeProfile(
+            engineKind: engineKind,
+            identifier: container.id,
+            isPrivate: parentTab.isPrivate
+        )
         let privacySettings = SettingsStore.shared.privacySettings(for: container.id)
         let userScripts = OraBrowserScripts.userScripts() + BrowserPrivacyService.privacyScripts(for: privacySettings)
         let page = engine.makePage(
@@ -565,7 +598,10 @@ class TabManager: ObservableObject {
         let faviconURL = URL(string: "https://\(cleanHost)/favicon.ico")
 
         let hManager = self.historyManager ?? HistoryManager(modelContainer: modelContainer, modelContext: modelContext)
-        let dManager = self.downloadManager ?? DownloadManager(modelContainer: modelContainer, modelContext: modelContext)
+        let dManager = self.downloadManager ?? DownloadManager(
+            modelContainer: modelContainer,
+            modelContext: modelContext
+        )
 
         let newTab = Tab(
             url: url,
@@ -750,16 +786,15 @@ class TabManager: ObservableObject {
 
     func activateTab(_ tab: Tab) {
         let previousTab = activeTab
+        guard previousTab?.id != tab.id else { return }
 
-        // Activate the tab immediately for instant UI transition
+        // The page and the selection change on this turn. The access stamp is a
+        // store write, so it waits until after the frame instead of blocking the click.
         activeTab?.maybeIsActive = false
         activeTab = tab
         activeTab?.maybeIsActive = true
-        tab.lastAccessedAt = Date()
         activeContainer = tab.container
-        tab.container.lastAccessedAt = Date()
 
-        // Lazy load WebView if not ready
         if !tab.isWebViewReady {
             tab.restoreTransientState(
                 historyManager: tab.historyManager ?? HistoryManager(
@@ -775,13 +810,33 @@ class TabManager: ObservableObject {
             )
         }
 
-        // Toggle Picture-in-Picture asynchronously so it doesn't block UI transition
         togglePiP(tab, previousTab)
         tab.updateHeaderColor()
+        scheduleAccessStamp(for: tab)
+    }
 
-        DispatchQueue.main.async { [weak self] in
-            try? self?.modelContext.save()
+    private func scheduleAccessStamp(for tab: Tab) {
+        accessStampTabID = tab.id
+        accessStampItem?.cancel()
+        let item = DispatchWorkItem { [weak self] in
+            self?.flushAccessStamp()
         }
+        accessStampItem = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: item)
+    }
+
+    private func flushAccessStamp() {
+        accessStampItem?.cancel()
+        accessStampItem = nil
+        guard let tabID = accessStampTabID, let tab = activeTab, tab.id == tabID else {
+            accessStampTabID = nil
+            return
+        }
+        accessStampTabID = nil
+        let now = Date()
+        tab.lastAccessedAt = now
+        tab.container.lastAccessedAt = now
+        try? modelContext.save()
     }
 
     /// Clean up old tabs that haven't been accessed recently to preserve memory
@@ -855,6 +910,7 @@ class TabManager: ObservableObject {
 
     deinit {
         cleanupTimer?.invalidate()
+        accessStampItem?.cancel()
     }
 
     /// Activate a tab by its persistent id. If the tab is in a

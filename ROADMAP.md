@@ -7,7 +7,7 @@ NF Browser is an experimental NFLab project in active development. This roadmap 
 - Spaces, tab pinning and reordering, floating tab switching, and inactive tab cleanup
 - Vertical tabs, picture in picture, settings
 - Session restore, private browsing, and iCloud Keychain password autofill
-- Arc browsing-data import
+- Import from Arc, Chrome, Dia, Edge, Brave, Vivaldi, Opera, Firefox, Zen, Safari, and password CSV files
 - Browser Agent terminal with a local browser-control skill
 - Developer tools and keyboard shortcuts for core browsing workflows
 

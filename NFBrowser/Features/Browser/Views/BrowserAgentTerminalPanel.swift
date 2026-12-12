@@ -6,6 +6,10 @@ struct BrowserAgentTerminalPanel: View {
     @EnvironmentObject private var manager: BrowserAgentTerminalManager
     @Environment(\.theme) private var theme
 
+    @State private var isShowingAddCustomCLI = false
+    @State private var newCLITitle = ""
+    @State private var newCLICommand = ""
+
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
@@ -13,14 +17,86 @@ struct BrowserAgentTerminalPanel: View {
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(theme.mutedForeground)
 
-                Picker("Agent", selection: $manager.selectedCLI) {
-                    ForEach(BrowserAgentCLI.allCases) { cli in
+                Picker("Agent", selection: Binding(
+                    get: { manager.selectedCLI },
+                    set: { manager.selectCLI($0) }
+                )) {
+                    ForEach(manager.availableCLIs) { cli in
                         Text(cli.title).tag(cli)
                     }
                 }
                 .labelsHidden()
-                .frame(minWidth: 80, maxWidth: 150)
-                .disabled(manager.isProcessRunning || manager.isStarting)
+                .frame(minWidth: 90, maxWidth: 160)
+
+                Button {
+                    newCLITitle = ""
+                    newCLICommand = ""
+                    isShowingAddCustomCLI = true
+                } label: {
+                    Image(systemName: "plus")
+                        .font(.system(size: 11, weight: .semibold))
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .help("Add custom AI CLI")
+                .popover(isPresented: $isShowingAddCustomCLI) {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("Add Custom CLI")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(theme.foreground)
+
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Name")
+                                .font(.system(size: 11))
+                                .foregroundStyle(theme.mutedForeground)
+                            TextField("e.g. Klaude Fast", text: $newCLITitle)
+                                .textFieldStyle(.roundedBorder)
+                        }
+
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Command")
+                                .font(.system(size: 11))
+                                .foregroundStyle(theme.mutedForeground)
+                            TextField("e.g. klaude --fast", text: $newCLICommand)
+                                .textFieldStyle(.roundedBorder)
+                        }
+
+                        HStack {
+                            Button("Cancel") {
+                                isShowingAddCustomCLI = false
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+
+                            Spacer()
+
+                            Button("Add") {
+                                manager.addCustomCLI(title: newCLITitle, command: newCLICommand)
+                                isShowingAddCustomCLI = false
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .controlSize(.small)
+                            .disabled(newCLITitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
+                                      newCLICommand.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        }
+                        .padding(.top, 4)
+                    }
+                    .padding(14)
+                    .frame(width: 240)
+                }
+
+                if !manager.selectedCLI.isBuiltIn {
+                    Button {
+                        manager.removeCustomCLI(manager.selectedCLI)
+                    } label: {
+                        Image(systemName: "trash")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.red.opacity(0.8))
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .help("Delete this custom CLI")
+                }
 
                 if manager.isProcessRunning, manager.terminalTitle != "NF Browser Agent" {
                     Text(manager.terminalTitle)
@@ -28,23 +104,10 @@ struct BrowserAgentTerminalPanel: View {
                         .foregroundStyle(theme.mutedForeground)
                         .lineLimit(1)
                         .truncationMode(.middle)
-                        .frame(maxWidth: 130, alignment: .leading)
+                        .frame(maxWidth: 120, alignment: .leading)
                 }
 
                 Spacer(minLength: 4)
-
-                Button {
-                    manager.startSelectedCLI()
-                } label: {
-                    Label(
-                        manager.isStarting ? "Starting" : manager.isProcessRunning ? "Running" : "Start",
-                        systemImage: "play.fill"
-                    )
-                }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.small)
-                .disabled(manager.isProcessRunning || manager.isStarting)
-                .help("Start the selected local agent CLI")
 
                 if manager.isProcessRunning {
                     Button {
@@ -55,6 +118,15 @@ struct BrowserAgentTerminalPanel: View {
                     .buttonStyle(.bordered)
                     .controlSize(.small)
                     .help("Stop the terminal session")
+                } else if !manager.isStarting {
+                    Button {
+                        manager.startSelectedCLI()
+                    } label: {
+                        Image(systemName: "arrow.clockwise")
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .help("Restart terminal session")
                 }
 
                 Button {
@@ -70,7 +142,7 @@ struct BrowserAgentTerminalPanel: View {
             .frame(height: 42)
             .background(theme.subtleWindowBackgroundColor)
 
-            if manager.selectedCLI == .gemini || manager.selectedCLI == .antigravity {
+            if manager.selectedCLI.id == "antigravity" {
                 HStack(alignment: .top, spacing: 8) {
                     Image(systemName: "info.circle")
                     Text(googleAccountNote)
@@ -147,7 +219,7 @@ struct BrowserAgentTerminalPanel: View {
             .font(.system(size: 12))
             .foregroundStyle(theme.mutedForeground)
             .fixedSize(horizontal: false, vertical: true)
-            Text("Choose an agent above, then press Start. Choose Shell to run a command manually.")
+            Text("Select an agent above to start automatically. Choose Shell to run commands manually.")
                 .font(.system(size: 11))
                 .foregroundStyle(theme.mutedForeground)
                 .fixedSize(horizontal: false, vertical: true)
@@ -158,10 +230,7 @@ struct BrowserAgentTerminalPanel: View {
     }
 
     private var googleAccountNote: String {
-        if manager.selectedCLI == .gemini {
-            return "Google ended Gemini CLI access through consumer AI subscriptions. Use a supported API key or Enterprise account."
-        }
-        return "Google's terms restrict third-party apps from accessing Antigravity with personal accounts. Use an Enterprise account."
+        "Google's terms restrict third-party apps from accessing Antigravity with personal accounts. Use an Enterprise account."
     }
 }
 

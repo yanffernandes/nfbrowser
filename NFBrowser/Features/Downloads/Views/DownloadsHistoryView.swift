@@ -261,7 +261,7 @@ struct DownloadsHistoryView: View {
     }
 
     private func dismissDownloads() {
-        withAnimation(.spring(response: 0.45, dampingFraction: 0.88)) {
+        withAnimation(InterfaceMotion.standard) {
             downloadManager.isShowingDownloadsHistory = false
         }
     }

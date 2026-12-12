@@ -137,7 +137,7 @@ private struct ToastsContainerView: View {
                 manager.resumeTimers()
             }
         }
-        .animation(.spring(duration: 0.3, bounce: 0.5), value: manager.toasts.map(\.id))
+        .animation(InterfaceMotion.standard, value: manager.toasts.map(\.id))
     }
 
     private func dragOffset(for toast: Toast) -> CGFloat {
@@ -170,7 +170,7 @@ private struct ToastsContainerView: View {
                             manager.dismiss(id: toast.id)
                         }
                     } else {
-                        withAnimation(.spring(duration: 0.3, bounce: 0.3)) {
+                        withAnimation(InterfaceMotion.standard) {
                             manager.toasts[idx].dragOffsetY = 0
                         }
                     }

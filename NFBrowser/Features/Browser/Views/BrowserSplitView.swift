@@ -19,38 +19,28 @@ struct BrowserSplitView: View {
     }
 
     private var minPF: CGFloat {
-        sidebarManager.sidebarPosition == .primary ? 0.10 : 0.7
+        sidebarManager.sidebarPosition == .primary ? 0.16 : 0.60
     }
 
     private var minSF: CGFloat {
-        sidebarManager.sidebarPosition == .primary ? 0.7 : 0.10
+        sidebarManager.sidebarPosition == .primary ? 0.60 : 0.16
     }
 
     private var prioritySide: SplitSide {
         sidebarManager.sidebarPosition == .primary ? .primary : .secondary
     }
 
-    private var dragToHidePFlag: Bool {
-        sidebarManager.sidebarPosition == .primary
-    }
-
-    private var dragToHideSFlag: Bool {
-        sidebarManager.sidebarPosition == .secondary
-    }
-
     var body: some View {
         HSplit(left: { primaryPane() }, right: { secondaryPane() })
             .hide(sidebarManager.hiddenSidebar)
-            .splitter { Splitter.invisible() }
+            .splitter { SidebarSplitter() }
             .fraction(splitFraction)
             .constraints(
                 minPFraction: minPF,
                 minSFraction: minSF,
-                priority: prioritySide,
-                dragToHideP: dragToHidePFlag,
-                dragToHideS: dragToHideSFlag
+                priority: prioritySide
             )
-            .styling(hideSplitter: true)
+            .styling(visibleThickness: 1)
     }
 
     private func primaryPane() -> some View {
@@ -96,9 +86,42 @@ struct BrowserSplitView: View {
         .splitter {
             AgentPanelSplitter()
         }
-        .constraints(minPFraction: 0.30, minSFraction: 0.10, priority: .primary)
+        .constraints(minPFraction: 0.50, minSFraction: 0.15, priority: .primary)
         .styling(visibleThickness: 1)
         .toast(manager: toastManager)
+    }
+}
+
+@MainActor
+private struct SidebarSplitter: SplitDivider {
+    public var styling: SplitStyling
+    @State private var isHovering = false
+
+    init() {
+        self.styling = SplitStyling(color: .clear, inset: 0, visibleThickness: 1, invisibleThickness: 12)
+    }
+
+    init(styling: SplitStyling) {
+        self.styling = styling
+    }
+
+    var body: some View {
+        ZStack {
+            Color.clear
+                .frame(width: 12)
+
+            Rectangle()
+                .fill(isHovering ? Color.white.opacity(0.35) : Color.clear)
+                .frame(width: 1)
+                .animation(.easeInOut(duration: 0.15), value: isHovering)
+        }
+        .contentShape(Rectangle())
+        .onHover { hovering in
+            isHovering = hovering
+        }
+        #if targetEnvironment(macCatalyst) || os(macOS)
+        .cursor(NSCursor.resizeLeftRight)
+        #endif
     }
 }
 

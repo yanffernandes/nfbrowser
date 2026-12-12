@@ -43,6 +43,9 @@ struct LauncherSuggestionItem: View {
         if suggestion.url?.isFileURL == true {
             return "doc.text"
         }
+        if let icon = suggestion.icon, !icon.isEmpty {
+            return icon
+        }
         return suggestion.type == .suggestedLink ? "globe" : "magnifyingglass"
     }
 

@@ -15,11 +15,10 @@ struct PinnedTabsList: View {
     @EnvironmentObject var tabManager: TabManager
 
     var body: some View {
-        VStack(spacing: 8) {
+        VStack(alignment: .leading, spacing: 2) {
             SidebarTabSectionHeader(
                 title: "Pinned",
-                count: tabs.count,
-                systemImage: "pin.fill"
+                count: tabs.count
             )
             if tabs.isEmpty {
                 EmptyPinnedTabs()
@@ -30,6 +29,7 @@ struct PinnedTabsList: View {
                         isSelected: tabManager.isActive(tab),
                         isDragging: draggedItem == tab.id,
                         onTap: { onSelect(tab) },
+                        onDrag: { onDrag(tab.id) },
                         onPinToggle: { onPinToggle(tab) },
                         onFavoriteToggle: { onFavoriteToggle(tab) },
                         onClose: { onClose(tab) },
@@ -37,7 +37,6 @@ struct PinnedTabsList: View {
                         onMoveToContainer: { onMoveToContainer(tab, $0) },
                         availableContainers: containers
                     )
-                    .onDrag { onDrag(tab.id) }
                     .onDrop(
                         of: [.text],
                         delegate: TabDropDelegate(

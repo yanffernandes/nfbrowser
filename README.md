@@ -24,7 +24,7 @@ The codebase is derived from [Ora Browser](https://github.com/the-ora/browser). 
 
 - **Dual Engine Architecture**: Each Space runs on **WebKit** (the default, energy-efficient Safari engine) or **Chromium** (Blink and V8 from Chromium 154 via CEF). Every Space keeps its own cookies and storage, and Cross-Engine Compare shows a page in both engines side by side.
 - **Peek Floating Preview**: Click links to open a floating preview window over the current page (Arc-style Peek). Review the content quickly, close with `Esc` / `✕`, or promote it to a permanent tab with one click.
-- **Arc Spaces & Migration**: Effortlessly import Arc spaces, tabs, and favorites. Organize workspaces with custom and special icons (Check, X, etc.) and individual engine settings.
+- **Import**: Arc spaces, pins and favorites, plus passwords, bookmarks, history and sign-ins from Chrome, Dia, Edge, Brave, Vivaldi, Opera, Firefox, Zen and Safari, or from a passwords CSV. Bookmarks land as pins in a space of their own.
 - **Fluid Tab Management**:
   - Smooth, spring-animated drag-and-drop tab reordering.
   - Zero-delay tab closing.

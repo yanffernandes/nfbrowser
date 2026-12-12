@@ -85,14 +85,19 @@ final class FaviconService: ObservableObject {
         for fileURL in candidateURLs {
             if FileManager.default.fileExists(atPath: fileURL.path),
                let data = try? Data(contentsOf: fileURL),
-               let image = NSImage(data: data) {
+               let image = NSImage(data: data)
+            {
                 lock.lock()
-                if let localFileURL { cache[localFileURL.path] = image }
+                if let localFileURL {
+                    cache[localFileURL.path] = image
+                }
                 if let normalizedDomain {
                     cache[normalizedDomain] = image
                     imageDataCache[normalizedDomain] = data
                 }
-                if let urlKey = faviconURL?.absoluteString { cache[urlKey] = image }
+                if let urlKey = faviconURL?.absoluteString {
+                    cache[urlKey] = image
+                }
                 lock.unlock()
                 return image
             }
@@ -114,7 +119,8 @@ final class FaviconService: ObservableObject {
         let diskFile = persistentURL(forDomain: domain)
         if FileManager.default.fileExists(atPath: diskFile.path),
            let data = try? Data(contentsOf: diskFile),
-           let image = NSImage(data: data) {
+           let image = NSImage(data: data)
+        {
             lock.lock()
             cache[domain] = image
             imageDataCache[domain] = data
@@ -241,7 +247,7 @@ final class FaviconService: ObservableObject {
 
                 let (data, response) = try await URLSession.shared.data(for: request)
                 guard let httpResponse = response as? HTTPURLResponse,
-                      (200...299).contains(httpResponse.statusCode),
+                      (200 ... 299).contains(httpResponse.statusCode),
                       !data.isEmpty,
                       let image = NSImage(data: data)
                 else {
@@ -373,8 +379,8 @@ final class FaviconService: ObservableObject {
             }
         }
 
-        // 3. Fallback to Google S2 Favicon service
-        if let googleURL = URL(string: "https://www.google.com/s2/favicons?domain=\(domain)&sz=64") {
+        // 3. Fallback to Google S2 Favicon service (128px for sharp Retina rendering)
+        if let googleURL = URL(string: "https://www.google.com/s2/favicons?domain=\(domain)&sz=128") {
             if let result = await downloadImagePayload(from: googleURL) {
                 return result
             }
@@ -393,7 +399,7 @@ final class FaviconService: ObservableObject {
             )
             let (data, response) = try await URLSession.shared.data(for: request)
             guard let httpResponse = response as? HTTPURLResponse,
-                  (200...299).contains(httpResponse.statusCode),
+                  (200 ... 299).contains(httpResponse.statusCode),
                   !data.isEmpty,
                   let image = NSImage(data: data)
             else {
@@ -430,7 +436,8 @@ final class FaviconService: ObservableObject {
         let domainFile = persistentURL(forDomain: normalizedDomain)
         if FileManager.default.fileExists(atPath: domainFile.path),
            let data = try? Data(contentsOf: domainFile),
-           let image = NSImage(data: data) {
+           let image = NSImage(data: data)
+        {
             lock.lock()
             cache[normalizedDomain] = image
             imageDataCache[normalizedDomain] = data
@@ -499,7 +506,62 @@ final class FaviconService: ObservableObject {
     }
 }
 
+enum FaviconInk {
+    /// Invert only a dark gray mark. A colored logo, like YouTube's red, stays as it is.
+    /// Transparent padding is ignored, because averaging it in makes a bright logo look dark.
+    static func isDarkMonochrome(_ image: NSImage) -> Bool {
+        guard let ink = image.opaqueInkColor() else { return false }
+        let maxChannel = max(ink.redComponent, ink.greenComponent, ink.blueComponent)
+        let minChannel = min(ink.redComponent, ink.greenComponent, ink.blueComponent)
+        let saturation = maxChannel <= 0.001 ? 0 : (maxChannel - minChannel) / maxChannel
+        let luminance = 0.299 * ink.redComponent + 0.587 * ink.greenComponent + 0.114 * ink.blueComponent
+        return saturation < 0.2 && luminance < 0.35
+    }
+}
+
 extension NSImage {
+    func opaqueInkColor() -> NSColor? {
+        guard let cgImage = cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
+        let sampleWidth = min(cgImage.width, 32)
+        let sampleHeight = min(cgImage.height, 32)
+        guard sampleWidth > 0, sampleHeight > 0 else { return nil }
+
+        var bytes = [UInt8](repeating: 0, count: sampleWidth * sampleHeight * 4)
+        guard let context = CGContext(
+            data: &bytes,
+            width: sampleWidth,
+            height: sampleHeight,
+            bitsPerComponent: 8,
+            bytesPerRow: sampleWidth * 4,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else {
+            return nil
+        }
+
+        context.interpolationQuality = .low
+        context.draw(cgImage, in: CGRect(x: 0, y: 0, width: sampleWidth, height: sampleHeight))
+
+        var red = 0.0
+        var green = 0.0
+        var blue = 0.0
+        var weight = 0.0
+        var index = 0
+        while index + 3 < bytes.count {
+            let alpha = Double(bytes[index + 3]) / 255
+            if alpha > 0.2 {
+                let scale = 1 / alpha
+                red += min(1, Double(bytes[index]) / 255 * scale)
+                green += min(1, Double(bytes[index + 1]) / 255 * scale)
+                blue += min(1, Double(bytes[index + 2]) / 255 * scale)
+                weight += 1
+            }
+            index += 4
+        }
+        guard weight > 0 else { return nil }
+        return NSColor(red: red / weight, green: green / weight, blue: blue / weight, alpha: 1)
+    }
+
     func averageColor() -> NSColor {
         guard let cgImage = self.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
             return NSColor.gray

@@ -10,6 +10,16 @@ APP_NAME="NFBrowser.app"
 DEST_PATH="/Applications/$APP_NAME"
 ENTITLEMENTS="$ROOT_DIR/NFBrowser/Info/NFBrowser-debug.entitlements"
 
+# Stable signing identity: an ad-hoc signature gets a new cdhash on every
+# build, so the Keychain ACL for "WebCrypto Master Key" / "Safe Storage"
+# stops trusting the app and re-prompts each rebuild. A free Apple
+# Development certificate keeps the identity stable across builds.
+# NFBROWSER_SIGN_IDENTITY overrides; falls back to ad-hoc ("-").
+SIGN_IDENTITY="${NFBROWSER_SIGN_IDENTITY:-$(security find-identity -v -p codesigning 2>/dev/null | awk -F'"' '/Apple Development/ {print $2; exit}')}"
+if [[ -z "$SIGN_IDENTITY" ]]; then
+    SIGN_IDENTITY="-"
+fi
+
 echo "==> Building latest NFBrowser..."
 cd "$ROOT_DIR"
 
@@ -54,13 +64,16 @@ rm -rf "$HOME/Applications/NF Browser.app"
 # Copy new bundle
 ditto "$BUILT_APP" "$DEST_PATH"
 
-echo "==> Signing ad-hoc with debug entitlements and registering..."
+echo "==> Signing with ${SIGN_IDENTITY} and debug entitlements..."
 xattr -dr com.apple.quarantine "$DEST_PATH" 2>/dev/null || true
 
+# Inside-out re-sign: embed-cef.sh signs nested code only when Xcode itself
+# signs (CODE_SIGNING_ALLOWED=YES), so with the build left ad-hoc/unsigned the
+# nested helpers and dylibs must be signed here before the outer bundle.
 if [[ -f "$ENTITLEMENTS" ]]; then
-    codesign --force --deep --sign - --entitlements "$ENTITLEMENTS" "$DEST_PATH"
+    codesign --force --deep --sign "$SIGN_IDENTITY" --entitlements "$ENTITLEMENTS" "$DEST_PATH"
 else
-    codesign --force --deep --sign - "$DEST_PATH"
+    codesign --force --deep --sign "$SIGN_IDENTITY" "$DEST_PATH"
 fi
 
 LSREGISTER="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"

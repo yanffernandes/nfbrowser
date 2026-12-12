@@ -16,7 +16,7 @@ struct BrowserPageHostViewTests {
         #expect(contentView.frame == host.bounds)
     }
 
-    @Test func switchingContentViewsDetachesOldViewAndAttachesNewView() {
+    @Test func switchingContentViewsParksOldViewAndShowsNewView() {
         let host = makeHost()
         let firstContentView = TrackingContentView()
         let secondContentView = TrackingContentView()
@@ -24,11 +24,26 @@ struct BrowserPageHostViewTests {
         host.host(contentView: firstContentView)
         host.host(contentView: secondContentView)
 
-        #expect(host.subviews.count == 1)
-        #expect(host.subviews.first === secondContentView)
         #expect(host.hostedContentView === secondContentView)
-        #expect(firstContentView.superview == nil)
+        #expect(firstContentView.isHidden == false)
+        #expect(firstContentView.alphaValue == 0)
+        #expect(firstContentView.superview === host)
+        #expect(secondContentView.isHidden == false)
+        #expect(secondContentView.alphaValue == 1)
         #expect(secondContentView.superview === host)
+        #expect(host.subviews.last === secondContentView)
+
+        let firstRemovals = firstContentView.removeFromSuperviewCalls
+        host.host(contentView: firstContentView)
+
+        #expect(host.hostedContentView === firstContentView)
+        #expect(firstContentView.alphaValue == 1)
+        #expect(firstContentView.isHidden == false)
+        #expect(secondContentView.alphaValue == 0)
+        #expect(secondContentView.isHidden == false)
+        #expect(host.subviews.last === firstContentView)
+        #expect(firstContentView.removeFromSuperviewCalls == firstRemovals)
+        #expect(secondContentView.removeFromSuperviewCalls == 0)
     }
 
     @Test func updatingWithSameContentViewIsANoOp() {
@@ -86,10 +101,11 @@ struct BrowserPageHostViewTests {
 
         host.host(contentView: staleContentView)
 
-        #expect(host.subviews.count == 1)
-        #expect(host.subviews.first === staleContentView)
         #expect(host.hostedContentView === staleContentView)
-        #expect(firstContentView.superview == nil)
+        #expect(firstContentView.isHidden == false)
+        #expect(firstContentView.alphaValue == 0)
+        #expect(staleContentView.isHidden == false)
+        #expect(staleContentView.alphaValue == 1)
         #expect(staleContentView.superview === host)
         #expect(staleContentView.superviewTransitions == staleSuperviewTransitions)
         #expect(staleContentView.removeFromSuperviewCalls == 0)

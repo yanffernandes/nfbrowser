@@ -50,12 +50,7 @@ struct TabDropDelegate: DropDelegate {
 
         performHapticFeedback(pattern: .alignment)
 
-        withAnimation(
-            .spring(
-                response: 0.25,
-                dampingFraction: 0.82
-            )
-        ) {
+        withAnimation(InterfaceMotion.standard) {
             if isInSameSection(
                 from: from,
                 to: self.item

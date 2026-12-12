@@ -30,6 +30,7 @@ final class WebKitBrowserPage: NSObject, BrowserPage, WKNavigationDelegate, WKUI
         // as WebKit appends it to its default UA. We set webView.customUserAgent directly.
         if customConfiguration == nil {
             webConfiguration.websiteDataStore = profile.dataStore
+            webConfiguration.processPool = profile.processPool
         }
         webConfiguration.webExtensionController = ExtensionManager.shared.webExtensionController
         webConfiguration.allowsAirPlayForMediaPlayback = configuration.allowsAirPlayForMediaPlayback

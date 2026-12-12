@@ -140,6 +140,7 @@ class NFCefApp : public CefApp, public CefBrowserProcessHandler {
         // Native notifications start Chromium's alerts helper, which asks for macOS
         // notification permission at launch; the embedded engine has no notification UI.
         command_line->AppendSwitchWithValue("disable-features", "NativeNotifications,SystemNotifications");
+        command_line->AppendSwitchWithValue("disable-blink-features", "AutomationControlled");
 #if defined(DEBUG) && DEBUG
         // Ad-hoc signed dev builds change identity on every build, so the real
         // Keychain would prompt for "Safe Storage" access each time.

@@ -36,6 +36,7 @@ extension Notification.Name {
     static let clearCookiesAndReload = Notification.Name("ClearCookiesAndReload")
     static let spacePrivacySettingsChanged = Notification.Name("SpacePrivacySettingsChanged")
     static let importArcData = Notification.Name("ImportArcData")
+    static let importBrowserData = Notification.Name("ImportBrowserData")
 
     // QA & Developer Mode
     static let toggleResponsiveViewport = Notification.Name("ToggleResponsiveViewport")

@@ -44,7 +44,7 @@ struct BrowserContentContainer<Content: View>: View {
                             .side == .secondary ? 6 : 0
                     )
             )
-            .animation(.spring(response: 0.32, dampingFraction: 0.85), value: appState.isFullscreen)
+            .animation(InterfaceMotion.standard, value: appState.isFullscreen)
             .shadow(color: .black.opacity(0.12), radius: isCompleteFullscreen ? 0 : 8, x: 0, y: 2)
             .ignoresSafeArea(.all)
     }

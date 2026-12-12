@@ -12,7 +12,7 @@ final class PrivacyMode: ObservableObject {
 }
 
 struct NFBrowserRoot: View {
-typealias OraRoot = NFBrowserRoot
+    typealias OraRoot = NFBrowserRoot
     @StateObject private var appState = AppState()
     @StateObject private var keyModifierListener = KeyModifierListener()
     @StateObject private var updateService = UpdateService()
@@ -28,6 +28,7 @@ typealias OraRoot = NFBrowserRoot
     private let toastManager = ToastManager.shared
 
     @ObserveInjection var inject
+    @ObservedObject private var welcomeGate = WelcomeGate.shared
 
     let tabContext: ModelContext
     let historyContext: ModelContext
@@ -111,12 +112,29 @@ typealias OraRoot = NFBrowserRoot
             .modelContext(historyContext)
             .modelContext(downloadContext)
             .overlay {
-                ArcImportController(
-                    tabManager: tabManager,
-                    historyManager: historyManager,
-                    downloadManager: downloadManager,
-                    window: window
-                )
+                if !privacyMode.isPrivate, welcomeGate.isPresented {
+                    WelcomeView(
+                        gate: welcomeGate,
+                        tabManager: tabManager,
+                        historyManager: historyManager,
+                        window: window
+                    )
+                }
+            }
+            .overlay {
+                ZStack {
+                    ArcImportController(
+                        tabManager: tabManager,
+                        historyManager: historyManager,
+                        downloadManager: downloadManager,
+                        window: window
+                    )
+                    BrowserImportHost(
+                        tabManager: tabManager,
+                        historyManager: historyManager,
+                        window: window
+                    )
+                }
                 .accessibilityHidden(true)
             }
             .withTheme()
@@ -234,76 +252,83 @@ typealias OraRoot = NFBrowserRoot
                         if let source = note.object as? NSWindow {
                             guard source === window ?? NSApp.keyWindow else { return }
                         }
-                        withAnimation(.spring(response: 0.26, dampingFraction: 0.85)) {
+                        withAnimation(InterfaceMotion.standard) {
                             tabManager.toggleSplitWithNextTab()
                         }
                     }
                 }
-                NotificationCenter.default.addObserver(forName: .toggleResponsiveViewport, object: nil, queue: .main) { note in
-                    Task { @MainActor in
-                        if let source = note.object as? NSWindow {
-                            guard source === window ?? NSApp.keyWindow else { return }
-                        }
-                        guard let tab = tabManager.activeTab else { return }
-                        withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
-                            if tab.qaState.activePreset == .default {
-                                tab.qaState.selectPreset(.mobileM)
-                            } else {
-                                tab.qaState.selectPreset(.default)
+                NotificationCenter.default
+                    .addObserver(forName: .toggleResponsiveViewport, object: nil, queue: .main) { note in
+                        Task { @MainActor in
+                            if let source = note.object as? NSWindow {
+                                guard source === window ?? NSApp.keyWindow else { return }
+                            }
+                            guard let tab = tabManager.activeTab else { return }
+                            withAnimation(InterfaceMotion.standard) {
+                                if tab.qaState.activePreset == .default {
+                                    tab.qaState.selectPreset(.mobileM)
+                                } else {
+                                    tab.qaState.selectPreset(.default)
+                                }
                             }
                         }
                     }
-                }
-                NotificationCenter.default.addObserver(forName: .toggleMultiDeviceGrid, object: nil, queue: .main) { note in
-                    Task { @MainActor in
-                        if let source = note.object as? NSWindow {
-                            guard source === window ?? NSApp.keyWindow else { return }
-                        }
-                        guard let tab = tabManager.activeTab else { return }
-                        withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
-                            tab.qaState.toggleMultiDevice()
+                NotificationCenter.default
+                    .addObserver(forName: .toggleMultiDeviceGrid, object: nil, queue: .main) { note in
+                        Task { @MainActor in
+                            if let source = note.object as? NSWindow {
+                                guard source === window ?? NSApp.keyWindow else { return }
+                            }
+                            guard let tab = tabManager.activeTab else { return }
+                            withAnimation(InterfaceMotion.standard) {
+                                tab.qaState.toggleMultiDevice()
+                            }
                         }
                     }
-                }
                 NotificationCenter.default.addObserver(forName: .toggleCrossEngine, object: nil, queue: .main) { note in
                     Task { @MainActor in
                         if let source = note.object as? NSWindow {
                             guard source === window ?? NSApp.keyWindow else { return }
                         }
                         guard let tab = tabManager.activeTab else { return }
-                        withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
+                        withAnimation(InterfaceMotion.standard) {
                             tab.qaState.toggleCrossEngine()
                         }
                     }
                 }
-                NotificationCenter.default.addObserver(forName: .captureQAScreenshot, object: nil, queue: .main) { note in
-                    Task { @MainActor in
-                        if let source = note.object as? NSWindow {
-                            guard source === window ?? NSApp.keyWindow else { return }
-                        }
-                        guard let page = tabManager.activeTab?.browserPage else { return }
-                        do {
-                            let savedURL = try await FullPageScreenshotService.shared.captureScreenshot(
-                                from: page,
-                                copyToClipboard: true
-                            )
-                            if savedURL != nil {
-                                toastManager.show("Screenshot saved & copied", icon: .system("camera"))
+                NotificationCenter.default
+                    .addObserver(forName: .captureQAScreenshot, object: nil, queue: .main) { note in
+                        Task { @MainActor in
+                            if let source = note.object as? NSWindow {
+                                guard source === window ?? NSApp.keyWindow else { return }
                             }
-                        } catch {
-                            toastManager.show("Failed to capture screenshot", icon: .system("exclamationmark.triangle"))
+                            guard let page = tabManager.activeTab?.browserPage else { return }
+                            do {
+                                let savedURL = try await FullPageScreenshotService.shared.captureScreenshot(
+                                    from: page,
+                                    copyToClipboard: true
+                                )
+                                if savedURL != nil {
+                                    toastManager.show("Screenshot saved & copied", icon: .system("camera"))
+                                }
+                            } catch {
+                                toastManager.show(
+                                    "Failed to capture screenshot",
+                                    icon: .system("exclamationmark.triangle")
+                                )
+                            }
                         }
                     }
-                }
                 keyModifierListener.registerKeyDownHandler { event in
                     // Esc exits QA mode if active
                     if event.keyCode == 53 {
                         if let responder = NSApp.keyWindow?.firstResponder,
-                           responder is NSTextView || responder is NSTextField {
+                           responder is NSTextView || responder is NSTextField
+                        {
                             return false
                         }
                         if let tab = tabManager.activeTab, tab.qaState.isViewportActive {
-                            withAnimation(.spring(response: 0.25, dampingFraction: 0.85)) {
+                            withAnimation(InterfaceMotion.standard) {
                                 tab.qaState.resetToDefault()
                             }
                             return true
@@ -319,7 +344,8 @@ typealias OraRoot = NFBrowserRoot
 
                     if isCommandZ || isControlZ {
                         if let responder = NSApp.keyWindow?.firstResponder,
-                           responder is NSTextView || responder is NSTextField {
+                           responder is NSTextView || responder is NSTextField
+                        {
                             return false
                         }
                         tabManager.restoreLastTab()
@@ -341,7 +367,7 @@ typealias OraRoot = NFBrowserRoot
                 }
                 NotificationCenter.default.addObserver(forName: .toggleToolbar, object: nil, queue: .main) { note in
                     guard note.object as? NSWindow === window ?? NSApp.keyWindow else { return }
-                    withAnimation(.spring(response: 0.26, dampingFraction: 0.85)) {
+                    withAnimation(InterfaceMotion.standard) {
                         toolbarManager.isToolbarHidden.toggle()
                     }
                 }
