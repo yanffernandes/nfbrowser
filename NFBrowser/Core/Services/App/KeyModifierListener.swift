@@ -1,68 +1,57 @@
 import SwiftUI
 
-/*
- * KeyModifierListener is an ObservableObject that monitors keyboard modifier key changes and global key down events.
- *
- * It publishes the current modifier flags via the `modifierFlags` property, which updates whenever modifier keys are pressed or released.
- *
- * Additionally, it allows registering custom handlers for key down events using `registerKeyDownHandler`.
- * If any registered handler returns true, the event is consumed and not propagated further.
- *
- *
- * Why not use onKeyPressed?
- *
- * SwiftUI's .onKeyPress modifier is attached to specific views and only triggers when that view has keyboard focus.
- * In contrast, KeyModifierListener uses NSEvent monitors to capture modifier flag changes and key down events
- * globally across the entire application,
- * regardless of focus. This enables app-wide keyboard shortcuts and consistent modifier state tracking.
- *
- * Also, it's not possible to use onKeyPressed to detect modifier key changes like if modifier is released.
- *
- * Usage:
- * let listener = KeyModifierListener()
- * @StateObject var keyListener = listener // In a SwiftUI View
- *
- * listener.registerKeyDownHandler { event in
- *     if event.modifierFlags.contains(.command) && event.keyCode == 12 { // Command + Q
- *         print("Command + Q pressed")
- *         return true // Consume the event
- *     }
- *     return false
- * }
- */
-
+/// Local monitors see events for the whole app. A browser window should only
+/// consume its own shortcuts and must release every callback when it closes.
 final class KeyModifierListener: ObservableObject {
-    @Published var modifierFlags = NSEvent.ModifierFlags([])
-
-    init() {
-        NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { [weak self] event in
-            self?.modifierFlags = event.modifierFlags
-            return event
-        }
-
-        NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            guard let self else { return event }
-            if self.handleGlobalKeyDown(event) {
-                return nil
-            }
-            return event
-        }
-    }
+    @Published private(set) var modifierFlags = NSEvent.ModifierFlags([])
+    weak var window: NSWindow?
 
     typealias KeyDownHandler = (NSEvent) -> Bool
-
     private var keyDownHandlers: [KeyDownHandler] = []
+    private var monitor: Any?
+    private var observations: [NSObjectProtocol] = []
+
+    func start(in window: NSWindow?) {
+        stop()
+        self.window = window
+        monitor = NSEvent.addLocalMonitorForEvents(matching: [.flagsChanged, .keyDown]) { [weak self] event in
+            guard let self else { return event }
+            if event.type == .flagsChanged {
+                modifierFlags = event.modifierFlags
+                return event
+            }
+            return handleKeyDown(event, keyWindow: NSApp.keyWindow) ? nil : event
+        }
+    }
 
     func registerKeyDownHandler(_ handler: @escaping KeyDownHandler) {
         keyDownHandlers.append(handler)
     }
 
-    private func handleGlobalKeyDown(_ event: NSEvent) -> Bool {
-        for handler in keyDownHandlers {
-            if handler(event) {
-                return true
-            }
+    func handleKeyDown(_ event: NSEvent, keyWindow: NSWindow?) -> Bool {
+        guard let window, window === keyWindow, event.window == nil || event.window === window else { return false }
+        return keyDownHandlers.contains { $0(event) }
+    }
+
+    func observe(_ name: Notification.Name, using action: @escaping (Notification) -> Void) {
+        let observer = NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main, using: action)
+        observations.append(observer)
+    }
+
+    func stop() {
+        if let monitor {
+            NSEvent.removeMonitor(monitor)
+            self.monitor = nil
         }
-        return false
+        for observer in observations {
+            NotificationCenter.default.removeObserver(observer)
+        }
+        observations.removeAll()
+        keyDownHandlers.removeAll()
+        window = nil
+    }
+
+    deinit {
+        stop()
     }
 }
