@@ -1,3 +1,6 @@
+// Adapted from Zigzag and modified for NF Browser. Copyright 2026 Zigao Wang.
+// Apache-2.0. See Vendor/Zigzag/LICENSE and Vendor/Zigzag/NOTICE.
+
 import Foundation
 
 /// Chrome and the browsers built on it. Each profile has `Login Data`, `Bookmarks` and `History`.

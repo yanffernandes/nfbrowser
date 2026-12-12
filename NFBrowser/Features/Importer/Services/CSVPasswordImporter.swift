@@ -1,3 +1,6 @@
+// Adapted from Zigzag and modified for NF Browser. Copyright 2026 Zigao Wang.
+// Apache-2.0. See Vendor/Zigzag/LICENSE and Vendor/Zigzag/NOTICE.
+
 import Foundation
 
 /// Password exports from Apple Passwords, Chrome, Firefox, Bitwarden, LastPass and 1Password.

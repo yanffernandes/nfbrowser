@@ -95,6 +95,16 @@ targets:
         link: false
 
     postBuildScripts:
+      - name: "Bundle licenses and credits"
+        script: |
+          set -eu
+          cd "$SRCROOT"
+          dest="$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/Licenses"
+          mkdir -p "$dest"
+          rsync -aR LICENSE THIRD_PARTY_NOTICES.md Vendor/*/LICENSE Vendor/Zigzag/NOTICE "$dest/"
+          rsync -a Vendor/CEF/dist/CREDITS.html "$dest/Chromium-Credits.html"
+        basedOnDependencyAnalysis: false
+
       - name: "Embed Chromium"
         script: |
           "$SRCROOT/scripts/embed-cef.sh"

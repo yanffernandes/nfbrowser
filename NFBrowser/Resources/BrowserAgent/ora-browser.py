@@ -132,7 +132,7 @@ def main():
     result = request(action, payload)
     if action == "screenshot":
         image = base64.b64decode(result.pop("png_base64"))
-        output = args.output or os.path.join(tempfile.gettempdir(), f"ora-browser-{int(time.time())}.png")
+        output = args.output or os.path.join(tempfile.gettempdir(), f"nf-browser-{int(time.time())}.png")
         with open(output, "wb") as image_file:
             image_file.write(image)
         result["screenshot_path"] = os.path.abspath(output)

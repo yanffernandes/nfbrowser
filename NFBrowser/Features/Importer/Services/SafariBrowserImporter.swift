@@ -1,3 +1,6 @@
+// Adapted from Zigzag and modified for NF Browser. Copyright 2026 Zigao Wang.
+// Apache-2.0. See Vendor/Zigzag/LICENSE and Vendor/Zigzag/NOTICE.
+
 import Foundation
 
 /// Safari's bookmarks and history. Its passwords stay in the Passwords app, so they come from an export.

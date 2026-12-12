@@ -1,8 +1,9 @@
 import Foundation
 import SQLite3
 
-// Readers adapted from Zigzag (Apache-2.0, Copyright Zigao Wang). See `Vendor/Zigzag/LICENSE`.
-// They fill one batch; `BrowserImportCoordinator` writes it into NF Browser's spaces.
+// SQLiteCopyReader adapted from Zigzag and modified for NF Browser. Copyright 2026 Zigao Wang.
+// Apache-2.0. See Vendor/Zigzag/LICENSE and Vendor/Zigzag/NOTICE.
+// The readers fill a batch that `BrowserImportCoordinator` writes into NF Browser's spaces.
 
 struct BrowserImportBatch: Sendable {
     struct Login: Sendable {

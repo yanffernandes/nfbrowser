@@ -214,7 +214,7 @@ struct BrowserAgentTerminalPanel: View {
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(theme.foreground)
             Text(
-                "NF Browser opens the CLI you already use. Its sign-in and account stay with that CLI. The ora-browser skill lets it read and control this browser's active tab."
+                "Use your existing CLI account. The nf-browser command lets your agent read and control the active tab."
             )
             .font(.system(size: 12))
             .foregroundStyle(theme.mutedForeground)

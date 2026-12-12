@@ -50,4 +50,4 @@ The bundled Chromium 154 build lacks Widevine and the H.264, AAC and HEVC codecs
 
 ## License and credits
 
-NFBrowser is licensed under [GPL-3.0](LICENSE). It builds on [Ora Browser](https://github.com/the-ora/browser) and the work of its contributors. See [third-party notices](THIRD_PARTY_NOTICES.md) for SplitView, Zigzag, SwiftTerm and their licenses.
+NFBrowser is free software under the [GNU GPLv3](LICENSE) and comes without warranty. See [credits and third-party licenses](THIRD_PARTY_NOTICES.md) for the original authors, modifications and component licenses.

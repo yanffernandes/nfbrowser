@@ -284,14 +284,24 @@ struct NFBrowserCommands: Commands {
         alert.informativeText = """
         Version \(getAppVersion())
 
-        An open-source macOS browser by NFLab.
-        Based on Ora Browser and licensed under GPL-3.0.
+        A macOS browser by NFLab.
 
-        NFLab · No Filter Lab
+        You can modify and redistribute NF Browser under the GNU GPLv3. It comes without warranty.
         """
         alert.alertStyle = .informational
         alert.addButton(withTitle: "OK")
-        alert.runModal()
+        guard let credits = Bundle.main.url(
+            forResource: "THIRD_PARTY_NOTICES",
+            withExtension: "md",
+            subdirectory: "Licenses"
+        ) else {
+            alert.runModal()
+            return
+        }
+        alert.addButton(withTitle: "Show Licenses in Finder")
+        if alert.runModal() == .alertSecondButtonReturn {
+            NSWorkspace.shared.activateFileViewerSelecting([credits])
+        }
     }
 
     private func getAppVersion() -> String {

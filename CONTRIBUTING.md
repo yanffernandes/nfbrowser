@@ -68,6 +68,7 @@ echo "$smoke/result/report.json"
 
 ## Send a pull request
 
+- For third-party code or assets, link the source, identify the license and preserve the required notices. Include any changes in [the credits](THIRD_PARTY_NOTICES.md).
 - Describe the problem, link the issue and explain how you verified the change. Keep unrelated formatting in a separate commit.
 - Include a regression test for behavior changes. Use synthetic profiles and temporary files. For interface changes, include a short recording or screenshot with private data removed.
 - Run both checks above. A local pre-commit hook formats and lints staged Swift files. Pre-push builds the app. GitHub runs the formatting and lint job and the build and test job on macOS.
