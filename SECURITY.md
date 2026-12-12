@@ -8,6 +8,7 @@ This document covers the repository-specific security expectations for NF Browse
 - Do not paste secrets into issues, pull requests, screenshots, or logs shared publicly.
 - Keep local release credentials in `.env` and use `.env.example` as the template for required variables.
 - Treat generated logs and exported artifacts as potentially sensitive until reviewed.
+- Reproduce import failures with a temporary profile and synthetic data. Keep browser databases, session files, Keychain prompts, password exports and migration backups out of issues and pull requests.
 
 ## Updates
 
@@ -15,7 +16,9 @@ Automatic updates are disabled in NF Browser. Do not restore the upstream Ora ap
 
 ## Release Credentials
 
-The optional signed build script reads these local `.env` values:
+The current preview ships as source. For a local install, `./scripts/install.sh` signs the app with an available Apple Development identity or an ad hoc signature. Keep that build on your Mac. For a public binary, maintainers must prepare a separate [Developer ID build and submit it for notarization](https://developer.apple.com/support/developer-id/).
+
+The optional distribution script `./scripts/build.sh` reads these local `.env` values.
 
 - `TEAM_ID`
 - `SIGNING_IDENTITY`
@@ -45,7 +48,7 @@ NF Browser does not read or store provider credentials. Its browser-control brid
 
 The terminal panel discloses that CLI processes run with the user's macOS permissions. Product releases must retain this disclosure and document the sandbox change.
 
-Apple requires App Sandbox for Mac App Store distribution. The embedded terminal is supported only in the current Developer ID distribution unless the process-host design changes or the feature is disabled for an App Store build. See [Apple's App Sandbox documentation](https://developer.apple.com/documentation/security/app-sandbox).
+The terminal works in local builds. For a future Mac App Store build, maintainers would need to change the process host or disable the terminal to meet [Apple’s App Sandbox requirements](https://developer.apple.com/documentation/security/app-sandbox).
 
 ## Reporting Security Issues
 
