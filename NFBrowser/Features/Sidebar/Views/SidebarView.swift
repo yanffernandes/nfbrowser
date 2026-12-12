@@ -7,7 +7,6 @@ struct SidebarView: View {
     @Environment(\.theme) private var theme
     @Environment(\.colorScheme) private var colorScheme
     @EnvironmentObject var tabManager: TabManager
-    @EnvironmentObject var historyManager: HistoryManager
     @EnvironmentObject var downloadManager: DownloadManager
     @EnvironmentObject var appState: AppState
     @EnvironmentObject var privacyMode: PrivacyMode
@@ -41,19 +40,9 @@ struct SidebarView: View {
         return media.isVisible && !others.isEmpty
     }
 
-    private var selectedContainerIndex: Binding<Int> {
-        Binding(
-            get: {
-                guard let activeContainer = tabManager.activeContainer else {
-                    return 0
-                }
-                return containers.firstIndex { $0.id == activeContainer.id } ?? 0
-            },
-            set: { newIndex in
-                guard newIndex >= 0, newIndex < containers.count else { return }
-                tabManager.activateContainer(containers[newIndex])
-            }
-        )
+    private var isFirstSpace: Bool {
+        guard let activeID = tabManager.activeContainer?.id else { return false }
+        return containers.first?.id == activeID
     }
 
     var body: some View {
@@ -112,7 +101,7 @@ struct SidebarView: View {
                     if value.translation.width > 0 {
                         dragOffset = value.translation.width
                     }
-                } else if selectedContainerIndex.wrappedValue == 0 {
+                } else if isFirstSpace {
                     // Swipe left from first container to show downloads
                     if value.translation.width < 0 {
                         dragOffset = value.translation.width
@@ -134,7 +123,7 @@ struct SidebarView: View {
                             dragOffset = 0
                         }
                     }
-                } else if selectedContainerIndex.wrappedValue == 0 {
+                } else if isFirstSpace {
                     if -value.translation.width > threshold
                         || -value.predictedEndTranslation.width > threshold * 2
                     {
@@ -164,24 +153,7 @@ struct SidebarView: View {
             } else {
                 SidebarHeader()
             }
-            NSPageView(
-                selection: selectedContainerIndex,
-                pageObjects: containers,
-                idKeyPath: \.idString
-            ) { container in
-                ContainerView(
-                    container: container,
-                    selectedContainer: container.name,
-                    containers: containers
-                )
-                .padding(.horizontal, 8)
-                .environmentObject(tabManager)
-                .environmentObject(historyManager)
-                .environmentObject(downloadManager)
-                .environmentObject(appState)
-                .environmentObject(privacyMode)
-                .environmentObject(toolbarManager)
-            }
+            SidebarSpacePager(containers: containers)
 
             if shouldShowMediaWidget {
                 GlobalMediaPlayer()

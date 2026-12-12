@@ -138,10 +138,6 @@ class TabContainer: ObservableObject, Identifiable {
         SpaceIcon.sortOrder(for: name)
     }
 
-    var idString: String {
-        id.uuidString
-    }
-
     static func stableSort(_ lhs: TabContainer, _ rhs: TabContainer) -> Bool {
         if lhs.sidebarSortOrder == rhs.sidebarSortOrder {
             return lhs.createdAt < rhs.createdAt

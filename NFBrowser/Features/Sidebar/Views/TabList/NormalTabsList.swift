@@ -2,6 +2,7 @@ import SwiftData
 import SwiftUI
 
 struct NormalTabsList: View {
+    let container: TabContainer
     let tabs: [Tab]
     @Binding var draggedItem: UUID?
     let onDrag: (UUID) -> NSItemProvider
@@ -25,23 +26,17 @@ struct NormalTabsList: View {
         tabs.filter { $0.folder == nil }
     }
 
-    private var folders: [Folder] {
-        tabManager.activeContainer?.folders ?? []
-    }
-
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 6) {
                 NewTabButton(addNewTab: onAddNewTab)
 
-                Button(action: {
-                    if let container = tabManager.activeContainer {
-                        let count = container.folders.count + 1
-                        withAnimation(InterfaceMotion.standard) {
-                            tabManager.createFolder(name: "Folder \(count)", in: container)
-                        }
+                Button {
+                    let count = container.folders.count + 1
+                    withAnimation(InterfaceMotion.standard) {
+                        tabManager.createFolder(name: "Folder \(count)", in: container)
                     }
-                }) {
+                } label: {
                     Image(systemName: "folder.badge.plus")
                         .font(.system(size: 13, weight: .medium))
                         .foregroundStyle(theme.mutedForeground)
@@ -52,7 +47,7 @@ struct NormalTabsList: View {
             }
 
             // Folders
-            ForEach(folders) { folder in
+            ForEach(container.folders) { folder in
                 FolderItemView(
                     folder: folder,
                     draggedItem: $draggedItem,
@@ -64,7 +59,7 @@ struct NormalTabsList: View {
                     onDuplicate: onDuplicate,
                     onMoveToContainer: onMoveToContainer,
                     onAddNewTabInFolder: { targetFolder in
-                        if let container = tabManager.activeContainer {
+                        if tabManager.activeContainer?.id == container.id {
                             let newTab = tabManager.openTab(
                                 url: URL(string: "about:blank")!,
                                 historyManager: tabManager.historyManager ?? HistoryManager(

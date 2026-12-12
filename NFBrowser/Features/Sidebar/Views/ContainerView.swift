@@ -103,6 +103,7 @@ struct ContainerView: View {
                         count: normalTabs.count
                     )
                     NormalTabsList(
+                        container: container,
                         tabs: normalTabs,
                         draggedItem: $draggedItem,
                         onDrag: dragTab,

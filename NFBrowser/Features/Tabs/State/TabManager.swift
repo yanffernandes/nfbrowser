@@ -212,10 +212,13 @@ class TabManager: ObservableObject {
     }
 
     func prewarmTabs(in container: TabContainer) {
-        let tabsToWarm = container.tabs.filter { !$0.isWebViewReady && ($0.type == .fav || $0.type == .pinned) }
-        guard !tabsToWarm.isEmpty else { return }
+        let containerID = container.id
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
-            guard let self else { return }
+            // A swipe or deletion can invalidate the original SwiftData objects during the delay.
+            guard let self, let current = self.activeContainer, current.id == containerID else { return }
+            let tabsToWarm = current.tabs.lazy.filter {
+                !$0.isWebViewReady && ($0.type == .fav || $0.type == .pinned)
+            }
             for tab in tabsToWarm.prefix(6) {
                 tab.restoreTransientState(
                     historyManager: tab.historyManager ?? HistoryManager(
