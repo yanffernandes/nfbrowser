@@ -160,6 +160,10 @@ final class WebKitBrowserPage: NSObject, BrowserPage, WKNavigationDelegate, WKUI
         webView.isLoading
     }
 
+    var isCapturingMedia: Bool {
+        webView.cameraCaptureState != .none || webView.microphoneCaptureState != .none
+    }
+
     var estimatedProgress: Double {
         webView.estimatedProgress
     }

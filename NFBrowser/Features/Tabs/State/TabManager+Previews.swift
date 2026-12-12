@@ -34,13 +34,7 @@ extension TabManager {
     func openPeek(url: URL) {
         guard let container = activeContainer else { return }
 
-        if let existing = peekTab {
-            existing.stopMedia {
-                DispatchQueue.main.async {
-                    existing.destroyWebView()
-                }
-            }
-        }
+        peekTab?.closePage()
 
         let cleanHost = url.host?.replacingOccurrences(of: "www.", with: "") ?? "New Tab"
         let faviconURL = URL(string: "https://\(cleanHost)/favicon.ico")
@@ -62,14 +56,14 @@ extension TabManager {
             historyManager: hManager,
             downloadManager: dManager,
             tabManager: self,
-            isPrivate: false
+            isPrivate: isPrivateWindow
         )
 
         newTab.restoreTransientState(
             historyManager: hManager,
             downloadManager: dManager,
             tabManager: self,
-            isPrivate: false
+            isPrivate: isPrivateWindow
         )
 
         withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
@@ -82,11 +76,7 @@ extension TabManager {
         withAnimation(.easeOut(duration: 0.18)) {
             self.peekTab = nil
         }
-        tab.stopMedia {
-            DispatchQueue.main.async {
-                tab.destroyWebView()
-            }
-        }
+        tab.closePage()
     }
 
     func promotePeekTab() {

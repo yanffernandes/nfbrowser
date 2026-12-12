@@ -30,6 +30,10 @@ final class UpdateSession {
         if isPrivate {
             throw RestartBlock.privateWindow
         }
+        guard let capturing = try? tabs.hasMediaCapture() else { throw RestartBlock.save }
+        if capturing {
+            throw RestartBlock.capture
+        }
         do {
             try tabs.saveForRestart()
         } catch {
@@ -38,7 +42,7 @@ final class UpdateSession {
     }
 
     enum RestartBlock: LocalizedError {
-        case deletion, download, terminal, privateWindow, save, importing
+        case deletion, download, terminal, privateWindow, save, importing, capture
 
         var errorDescription: String? {
             switch self {
@@ -46,6 +50,7 @@ final class UpdateSession {
             case .deletion: "Wait for the space to finish deleting before restarting."
             case .download: "Wait for active downloads to finish, then restart."
             case .terminal: "An agent terminal is running. End its session before restarting."
+            case .capture: "A tab is using the camera or microphone. Finish your call before restarting."
             case .privateWindow: "Private tabs won’t reopen. Close your private windows before restarting."
             case .save: "Couldn’t save your tabs. Check your disk space and try again."
             }

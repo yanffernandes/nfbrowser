@@ -46,7 +46,7 @@ struct GeneralSettingsView: View {
                             Text("12 hours").tag(TimeInterval(12 * 60 * 60))
                             Text("1 day").tag(TimeInterval(24 * 60 * 60))
                             Text("2 days").tag(TimeInterval(2 * 24 * 60 * 60))
-                            Text("Never").tag(TimeInterval(365 * 24 * 60 * 60))
+                            Text("Never").tag(TabIdlePolicy.never)
                         }
                         .frame(width: 120)
                     }
@@ -60,10 +60,16 @@ struct GeneralSettingsView: View {
                             Text("12 hours").tag(TimeInterval(12 * 60 * 60))
                             Text("1 day").tag(TimeInterval(24 * 60 * 60))
                             Text("2 days").tag(TimeInterval(2 * 24 * 60 * 60))
-                            Text("Never").tag(TimeInterval(365 * 24 * 60 * 60))
+                            Text("Never").tag(TabIdlePolicy.never)
                         }
                         .frame(width: 120)
                     }
+
+                    Text(
+                        "Suspending frees memory and keeps the tab. Removing closes it. Spaces can have their own removal time."
+                    )
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
 
                     HStack {
                         Text("Max recent tabs:")

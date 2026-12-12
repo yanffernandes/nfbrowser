@@ -40,11 +40,11 @@ extension TabManager {
 
         // Initialize the WebView for the new active tab
         newTab.restoreTransientState(
-            historyManager: historyManager ?? HistoryManager(
+            historyManager: historyManager ?? self.historyManager ?? HistoryManager(
                 modelContainer: modelContainer,
                 modelContext: modelContext
             ),
-            downloadManager: downloadManager ?? DownloadManager(
+            downloadManager: downloadManager ?? self.downloadManager ?? DownloadManager(
                 modelContainer: modelContainer,
                 modelContext: modelContext
             ),
@@ -113,7 +113,7 @@ extension TabManager {
             // Initialize the WebView for the new tab (loads in background if not focused)
             newTab.restoreTransientState(
                 historyManager: historyManager,
-                downloadManager: downloadManager ?? DownloadManager(
+                downloadManager: downloadManager ?? self.downloadManager ?? DownloadManager(
                     modelContainer: modelContainer,
                     modelContext: modelContext
                 ),

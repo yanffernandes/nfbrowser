@@ -71,6 +71,10 @@ final class ChromiumBrowserPage: NSObject, BrowserPage {
         browserView.isLoading
     }
 
+    var isCapturingMedia: Bool {
+        browserView.isCapturingMedia
+    }
+
     var estimatedProgress: Double {
         browserView.loadingProgress
     }

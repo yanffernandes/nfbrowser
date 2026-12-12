@@ -106,7 +106,8 @@ private struct BrowserSessionView: View {
             wrappedValue: TabManager(
                 modelContainer: container,
                 modelContext: modelContext,
-                mediaController: media
+                mediaController: media,
+                isPrivateWindow: isPrivate
             )
         )
 

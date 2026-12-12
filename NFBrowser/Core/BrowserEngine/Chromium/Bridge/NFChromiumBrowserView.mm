@@ -96,6 +96,7 @@ static NSDictionary *NFDictionary(id _Nullable object) {
 @property (nonatomic, readwrite, nullable) NSURL *currentURL;
 @property (nonatomic, readwrite, copy, nullable) NSString *title;
 @property (nonatomic, readwrite) BOOL isLoading;
+@property (nonatomic, readwrite) BOOL isCapturingMedia;
 @property (nonatomic, readwrite) BOOL canGoBack;
 @property (nonatomic, readwrite) BOOL canGoForward;
 @property (nonatomic, readwrite) double loadingProgress;
@@ -391,6 +392,10 @@ class NFChromiumClient : public CefClient,
 
     void OnTitleChange(CefRefPtr<CefBrowser> browser, const CefString &title) override {
         [view_ nf_titleChanged:NSStringFromCefString(title)];
+    }
+
+    void OnMediaAccessChange(CefRefPtr<CefBrowser> browser, bool has_video_access, bool has_audio_access) override {
+        [view_ setIsCapturingMedia:(has_video_access || has_audio_access)];
     }
 
     void OnFaviconURLChange(CefRefPtr<CefBrowser> browser, const std::vector<CefString> &icon_urls) override {
@@ -1158,6 +1163,7 @@ typedef void (^NFDevToolsCompletion)(NSDictionary<NSString *, id> *_Nullable, NS
 }
 
 - (void)nf_browserDidClose {
+    self.isCapturingMedia = NO;
     _browser = nullptr;
     _devToolsRegistration = nullptr;
     for (NFDevToolsCompletion completion in _devToolsCompletions.allValues) {
