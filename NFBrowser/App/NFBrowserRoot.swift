@@ -65,7 +65,6 @@ final class BrowserProfile: ObservableObject {
 private struct BrowserSessionView: View {
     @StateObject private var appState = AppState()
     @StateObject private var keyModifierListener = KeyModifierListener()
-    @StateObject private var updateService = UpdateService()
     @StateObject private var mediaController: MediaController
     @StateObject private var tabManager: TabManager
     @StateObject private var historyManager: HistoryManager
@@ -121,6 +120,11 @@ private struct BrowserSessionView: View {
 
     var body: some View {
         BrowserView()
+            .overlay(alignment: .bottomTrailing) {
+                if !welcomeGate.isPresented, !appState.showLauncher, !appState.isFloatingTabSwitchVisible {
+                    UpdateCardHost(browser: true, isPrivate: privacyMode.isPrivate)
+                }
+            }
             .background(WindowReader(window: $window))
             .background(
                 WindowAccessor(
@@ -139,7 +143,6 @@ private struct BrowserSessionView: View {
             .environmentObject(CustomKeyboardShortcutManager.shared)
             .environmentObject(AppearanceManager.shared)
             .environmentObject(downloadManager)
-            .environmentObject(updateService)
             .environmentObject(privacyMode)
             .environmentObject(sidebarManager)
             .environmentObject(toolbarManager)
@@ -184,7 +187,14 @@ private struct BrowserSessionView: View {
                     BrowserWindowRegistry.shared.unregister(previous)
                 }
                 if let current {
-                    BrowserWindowRegistry.shared.register(dialogManager, for: current)
+                    BrowserWindowRegistry.shared.register(
+                        dialogManager, for: current,
+                        session: UpdateSession(
+                            tabs: tabManager,
+                            agent: browserAgentTerminal,
+                            isPrivate: privacyMode.isPrivate
+                        )
+                    )
                 }
             }
             .onDisappear {
@@ -253,11 +263,6 @@ private struct BrowserSessionView: View {
                     return false
                 }
 
-                if SettingsStore.shared.autoUpdateEnabled {
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
-                        updateService.checkForUpdatesInBackground()
-                    }
-                }
                 NotificationCenter.default.addObserver(forName: .showLauncher, object: nil, queue: .main) { note in
                     Task { @MainActor in
                         guard note.object as? NSWindow === window ?? NSApp.keyWindow else { return }
@@ -451,10 +456,6 @@ private struct BrowserSessionView: View {
                     {
                         AppearanceManager.shared.appearance = mode
                     }
-                }
-                NotificationCenter.default.addObserver(forName: .checkForUpdates, object: nil, queue: .main) { note in
-                    guard note.object as? NSWindow === window ?? NSApp.keyWindow else { return }
-                    updateService.checkForUpdates()
                 }
                 NotificationCenter.default.addObserver(forName: .selectTabAtIndex, object: nil, queue: .main) { note in
                     Task { @MainActor in

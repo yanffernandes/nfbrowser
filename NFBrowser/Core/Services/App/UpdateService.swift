@@ -1,18 +1,263 @@
+import Foundation
 import SwiftUI
 
-/// NF Browser will publish its own update channel after the first release.
-/// Keep the service inert so this fork can never install upstream Ora builds.
+enum UpdatePhase: Equatable {
+    case idle, checking, current, unpublished, manual
+    case available, downloading(Int?), preparing(Int?), ready, restarting
+    case failed(String)
+
+    var isBusy: Bool {
+        switch self {
+        case .checking, .available, .downloading, .preparing, .ready, .restarting: true
+        default: false
+        }
+    }
+
+    var canMinimize: Bool {
+        switch self {
+        case .downloading, .preparing, .ready: true
+        default: false
+        }
+    }
+}
+
+/// A single session serves all browser and settings windows. Only the card and
+/// the update settings observe progress, so it never invalidates the tab tree.
+@MainActor
 final class UpdateService: ObservableObject {
     static let shared = UpdateService()
+    static let interval: TimeInterval = 12 * 60 * 60
+    private static let lastCheckKey = "updates.lastSuccessfulCheck"
+    private static let lastAttemptKey = "updates.lastAttempt"
 
-    @Published var canCheckForUpdates = false
-    @Published var updateProgress: Double = 0
-    @Published var isCheckingForUpdates = false
-    @Published var updateAvailable = false
-    @Published var lastCheckResult: String?
-    @Published var lastCheckDate: Date?
+    @Published private(set) var phase = UpdatePhase.idle
+    @Published private(set) var release: BrowserUpdate?
+    @Published private(set) var isMinimized = false
+    @Published private(set) var lastCheck: Date?
+    @Published private(set) var restartWarning: String?
+    @Published private(set) var userInitiated = false
 
-    func checkForUpdates() {}
+    let channel: UpdateChannel
+    private let defaults: UserDefaults
+    private let probe: () async throws -> Bool
+    private let prepareForRestart: @MainActor () throws -> Void
+    private lazy var driver = SparkleUpdateDriver(service: self)
+    private var checkTask: Task<Void, Never>?
+    private var hideTask: Task<Void, Never>?
+    private var accept: (() -> Void)?
+    private var decline: (() -> Void)?
+    private var restartRequestedAt: Date?
 
-    func checkForUpdatesInBackground() {}
+    func shouldShowCard(inPrivateWindow: Bool) -> Bool {
+        guard phase != .idle else { return false }
+        return userInitiated || (!inPrivateWindow && phase != .checking)
+    }
+
+    init(
+        defaults: UserDefaults = .standard,
+        channel: UpdateChannel = .current,
+        probe: (() async throws -> Bool)? = nil,
+        prepareForRestart: @escaping @MainActor () throws
+            -> Void = { try BrowserWindowRegistry.shared.prepareForUpdate() }
+    ) {
+        self.channel = channel
+        self.defaults = defaults
+        self.probe = probe ?? { try await channel.hasPublishedFeed() }
+        self.prepareForRestart = prepareForRestart
+        lastCheck = defaults.object(forKey: Self.lastCheckKey) as? Date
+    }
+
+    func checkForUpdates(inBackground: Bool = false) {
+        guard !phase.isBusy else {
+            if !inBackground {
+                userInitiated = true
+                isMinimized = false
+            }
+            return
+        }
+        if inBackground, let last = defaults.object(forKey: Self.lastAttemptKey) as? Date,
+           (0 ..< Self.interval).contains(-last.timeIntervalSinceNow)
+        {
+            return
+        }
+        defaults.set(Date(), forKey: Self.lastAttemptKey)
+        reset()
+        userInitiated = !inBackground
+        phase = .checking
+        checkTask = Task { [weak self, probe] in
+            guard !Task.isCancelled else { return }
+            do {
+                let published = try await probe()
+                guard !Task.isCancelled, let self else { return }
+                checkTask = nil
+                guard published else { return finish(.unpublished) }
+                guard let key = Bundle.main.object(forInfoDictionaryKey: "SUPublicEDKey") as? String,
+                      Data(base64Encoded: key)?.count == 32
+                else { return finish(.manual) }
+                do {
+                    try driver.startCheck()
+                } catch {
+                    fail(SparkleUpdateDriver.message(for: error as NSError))
+                }
+            } catch {
+                guard !Task.isCancelled else { return }
+                self?.fail("Couldn’t reach the update service. Check your connection and try again.")
+            }
+        }
+    }
+
+    func cancelCheck(using cancel: @escaping () -> Void) {
+        decline = cancel
+    }
+
+    func present(_ update: BrowserUpdate, ready: Bool, accept: @escaping () -> Void, later: @escaping () -> Void) {
+        recordCheck()
+        if !userInitiated, !ready, defaults.string(forKey: "updates.snoozedBuild") == update.build,
+           let until = defaults.object(forKey: "updates.snoozedUntil") as? Date, until > Date()
+        {
+            reset()
+            later()
+            return
+        }
+        release = update
+        phase = ready ? .ready : .available
+        self.accept = accept
+        decline = later
+    }
+
+    func performAction() {
+        guard let action = accept else { return }
+        switch phase {
+        case .available:
+            phase = .downloading(nil)
+        case .ready:
+            do { try prepareForRestart() } catch {
+                restartWarning = error.localizedDescription
+                return
+            }
+            restartWarning = nil
+            restartRequestedAt = Date()
+            phase = .restarting
+        default: return
+        }
+        userInitiated = true
+        clearReplies()
+        action()
+    }
+
+    func consumeApprovedRestart() -> Bool {
+        defer { restartRequestedAt = nil }
+        guard phase == .restarting, let requested = restartRequestedAt else { return false }
+        return (0 ..< 60).contains(-requested.timeIntervalSinceNow)
+    }
+
+    func offerRestartRetry(_ retry: @escaping () -> Void) {
+        guard let request = restartRequestedAt else { return }
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(8))
+            guard let self, phase == .restarting, restartRequestedAt == request else { return }
+            restartRequestedAt = nil
+            restartWarning = "The browser is still open. Save your work and retry the restart."
+            readyToRestart(install: retry, onQuit: {})
+        }
+    }
+
+    func downloadStarted(cancel: @escaping () -> Void) {
+        decline = cancel
+        phase = .downloading(nil)
+    }
+
+    func progress(_ newPhase: UpdatePhase) {
+        guard phase.canMinimize, phase != .ready else { return }
+        if case .preparing = newPhase {
+            decline = nil
+        }
+        if phase != newPhase {
+            phase = newPhase
+        }
+    }
+
+    func readyToRestart(install: @escaping () -> Void, onQuit: @escaping () -> Void) {
+        accept = install
+        decline = onQuit
+        isMinimized = false
+        phase = .ready
+    }
+
+    func minimize(_ minimized: Bool) {
+        if phase.canMinimize {
+            isMinimized = minimized
+        }
+    }
+
+    func dismiss() {
+        guard phase != .restarting else { return }
+        if case .preparing = phase {
+            return minimize(true)
+        }
+        if phase == .available, let release {
+            defaults.set(release.build, forKey: "updates.snoozedBuild")
+            defaults.set(Date().addingTimeInterval(24 * 60 * 60), forKey: "updates.snoozedUntil")
+        }
+        let reply = decline
+        reset()
+        reply?()
+    }
+
+    func finish(_ result: UpdatePhase) {
+        recordCheck()
+        let show = userInitiated
+        reset()
+        guard show else { return }
+        userInitiated = true
+        phase = result
+        if result == .current || result == .unpublished {
+            hideTask = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(5))
+                guard !Task.isCancelled else { return }
+                self?.reset()
+            }
+        }
+    }
+
+    func fail(_ message: String) {
+        let show = userInitiated
+        reset()
+        if show {
+            userInitiated = true
+            phase = .failed(message)
+        }
+    }
+
+    func endCycle() {
+        // Sparkle dismisses its UI immediately after our acknowledgements.
+        // The result of a manual check stays visible for the user to read.
+        if phase.isBusy {
+            reset()
+        }
+    }
+
+    private func recordCheck() {
+        lastCheck = Date()
+        defaults.set(lastCheck, forKey: Self.lastCheckKey)
+    }
+
+    private func clearReplies() {
+        accept = nil
+        decline = nil
+    }
+
+    private func reset() {
+        checkTask?.cancel()
+        checkTask = nil
+        hideTask?.cancel()
+        hideTask = nil
+        clearReplies()
+        release = nil
+        isMinimized = false
+        restartWarning = nil
+        restartRequestedAt = nil
+        userInitiated = false
+        phase = .idle
+    }
 }

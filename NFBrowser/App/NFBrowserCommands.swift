@@ -8,6 +8,7 @@ struct NFBrowserCommands: Commands {
     @AppStorage("ui.toolbar.hidden") private var isToolbarHidden: Bool = false
     @AppStorage("ui.toolbar.showfullurl") private var showFullURL: Bool = false
     @Environment(\.openWindow) private var openWindow
+    @FocusedValue(\.hostsUpdateCard) private var hostsUpdateCard
 
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
@@ -266,6 +267,12 @@ struct NFBrowserCommands: Commands {
     private var applicationCommands: some Commands {
         CommandGroup(replacing: .appInfo) {
             Button("About NF Browser") { showAboutWindow() }
+            Button("Check for Updates…") {
+                if hostsUpdateCard != true {
+                    openWindow(id: "settings")
+                }
+                UpdateService.shared.checkForUpdates()
+            }
         }
 
         CommandGroup(replacing: .appSettings) {

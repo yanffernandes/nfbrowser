@@ -34,6 +34,8 @@ Before extracting an attached source ZIP, [verify its SHA-256 checksum](CONTRIBU
 
 To use Xcode, run `open NFBrowser.xcodeproj` and select **NFBrowser → My Mac**. To install a local development build, quit any running copy of NFBrowser and run `./scripts/install.sh --launch`. This updates `/Applications/NFBrowser.app`. Read the [update and recovery instructions](CONTRIBUTING.md#update-a-local-installation) before switching versions.
 
+Choose **NF Browser → Check for Updates…** to check for a stable release. Automatic checks are optional in **Settings → General**. A signed release shows a card in the lower-right corner with release notes, download progress and a choice of when to restart. Source builds without the release key use the [manual update steps](CONTRIBUTING.md#update-a-local-installation).
+
 ## Bring your tabs
 
 Use **File → Import from Another Browser…**. With Arc, the Bookmarks option includes saved spaces, tabs, pinned folders and favorites. History includes download records. Each category is optional. Keep the old browser until you have checked your spaces. Some websites require another sign-in. Extensions and browser preferences stay with the old browser.

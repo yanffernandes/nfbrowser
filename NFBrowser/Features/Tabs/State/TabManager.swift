@@ -507,6 +507,13 @@ extension TabManager {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: item)
     }
 
+    func saveForRestart() throws {
+        flushAccessStamp()
+        if modelContext.hasChanges {
+            try modelContext.save()
+        }
+    }
+
     private func flushAccessStamp() {
         accessStampItem?.cancel()
         accessStampItem = nil

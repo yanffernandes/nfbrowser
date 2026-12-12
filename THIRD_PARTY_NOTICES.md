@@ -25,6 +25,7 @@ The versions come from `Package.resolved` and include transitive and build depen
 | [Inject](https://github.com/krzysztofzablocki/Inject) | 1.6.0 | [MIT](Vendor/Inject/LICENSE) |
 | [PunycodeSwift](https://github.com/futamura/PunycodeSwift) | 3.0.0 | [MIT](Vendor/PunycodeSwift/LICENSE) |
 | [SafariConverterLib](https://github.com/AdguardTeam/SafariConverterLib) | 4.2.2 | [GNU GPLv3](LICENSE) |
+| [Sparkle](https://github.com/sparkle-project/Sparkle/tree/2.10.1) | 2.10.1 | [MIT and bundled component notices](Vendor/Sparkle/LICENSE) |
 | [Swift Argument Parser](https://github.com/apple/swift-argument-parser) | 1.5.0 | [Apache 2.0 with Runtime Library Exception](Vendor/swift-argument-parser/LICENSE) |
 | [swift-psl](https://github.com/ameshkov/swift-psl) | 1.1.182 | [MIT](Vendor/swift-psl/LICENSE) |
 | [SwiftSoup](https://github.com/scinfu/SwiftSoup) | 2.13.9 | [MIT](Vendor/SwiftSoup/LICENSE) |

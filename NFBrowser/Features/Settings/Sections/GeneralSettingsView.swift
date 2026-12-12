@@ -81,9 +81,7 @@ struct GeneralSettingsView: View {
             }
 
             SettingsCard(header: "Updates") {
-                Text("Automatic updates will be available after the first NF Browser release.")
-                    .font(.caption)
-                    .foregroundColor(.secondary)
+                UpdateSettings()
             }
         }
     }

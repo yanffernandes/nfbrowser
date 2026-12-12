@@ -15,3 +15,15 @@ load_env() {
         [[ -n "${!var:-}" ]] || die "Missing $var in .env"
     done
 }
+
+# Use the same Sparkle distribution and pinned package checksum as the app.
+load_update_signer() {
+    SPARKLE_ACCOUNT=org.nflab.browser.updates
+    local packages="${NFBROWSER_DERIVED_DATA:-$PWD/.build/DerivedData}/SourcePackages"
+    SPARKLE_BIN="$packages/artifacts/sparkle/Sparkle/bin"
+    [[ -x "$SPARKLE_BIN/generate_keys" && -x "$SPARKLE_BIN/generate_appcast" && -x "$SPARKLE_BIN/sign_update" ]] ||
+        die "Resolve the pinned Sparkle package with ./scripts/test.sh first."
+    NF_UPDATE_PUBLIC_KEY="$("$SPARKLE_BIN/generate_keys" --account "$SPARKLE_ACCOUNT" -p)" ||
+        die "Missing NF Browser signing key. See SECURITY.md."
+    [[ "$NF_UPDATE_PUBLIC_KEY" =~ ^[a-zA-Z0-9+/]{43}=$ ]] || die "Invalid NF Browser public key."
+}

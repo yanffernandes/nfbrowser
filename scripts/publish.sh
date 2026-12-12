@@ -1,5 +1,5 @@
 #!/bin/bash
 set -euo pipefail
 
-echo "NF Browser release publishing is not configured yet. See SECURITY.md." >&2
+echo "Publish reviewed releases manually. Prepare the signed feed with ./scripts/release.sh. See SECURITY.md." >&2
 exit 1

@@ -7,13 +7,25 @@ import SwiftUI
 final class BrowserWindowRegistry {
     static let shared = BrowserWindowRegistry()
     private let managers = NSMapTable<NSWindow, DialogManager>.weakToWeakObjects()
+    private let sessions = NSMapTable<NSWindow, UpdateSession>.weakToStrongObjects()
 
-    func register(_ manager: DialogManager, for window: NSWindow) {
+    func register(_ manager: DialogManager, for window: NSWindow, session: UpdateSession? = nil) {
         managers.setObject(manager, forKey: window)
+        if let session {
+            sessions.setObject(session, forKey: window)
+        }
     }
 
     func unregister(_ window: NSWindow) {
         managers.removeObject(forKey: window)
+        sessions.removeObject(forKey: window)
+    }
+
+    func prepareForUpdate() throws {
+        guard let liveSessions = sessions.objectEnumerator() else { return }
+        for case let session as UpdateSession in liveSessions {
+            try session.prepare()
+        }
     }
 
     func frontBrowser(in windows: [NSWindow]) -> NSWindow? {
@@ -51,18 +63,22 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        BrowserWindowRegistry.shared.requestQuit(in: sender.orderedWindows.filter(\.isVisible)) { window, dialogs in
-            window.makeKeyAndOrderFront(nil)
-            dialogs.confirm(
-                title: "Quit NF Browser?",
-                message: "Are you sure you want to quit?",
-                iconImage: Image("NFLabColorLogo"),
-                confirmLabel: "Quit",
-                variant: .destructive,
-                onConfirm: { sender.reply(toApplicationShouldTerminate: true) },
-                onCancel: { sender.reply(toApplicationShouldTerminate: false) }
-            )
+        if UpdateService.shared.consumeApprovedRestart() {
+            return .terminateNow
         }
+        return BrowserWindowRegistry.shared
+            .requestQuit(in: sender.orderedWindows.filter(\.isVisible)) { window, dialogs in
+                window.makeKeyAndOrderFront(nil)
+                dialogs.confirm(
+                    title: "Quit NF Browser?",
+                    message: "Are you sure you want to quit?",
+                    iconImage: Image("NFLabColorLogo"),
+                    confirmLabel: "Quit",
+                    variant: .destructive,
+                    onConfirm: { sender.reply(toApplicationShouldTerminate: true) },
+                    onCancel: { sender.reply(toApplicationShouldTerminate: false) }
+                )
+            }
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
@@ -136,8 +152,8 @@ struct NFBrowserApp: App {
         WindowGroup("Settings", id: "settings") {
             if let sharedModelContainer = profile.container {
                 SettingsWindowRoot()
+                    .overlay(alignment: .bottomTrailing) { UpdateCardHost() }
                     .environmentObject(AppearanceManager.shared)
-                    .environmentObject(UpdateService.shared)
                     .environmentObject(DefaultBrowserManager.shared)
                     .modelContainer(sharedModelContainer)
             } else {

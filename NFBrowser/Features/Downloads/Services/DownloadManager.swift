@@ -11,6 +11,10 @@ class DownloadManager: ObservableObject {
     let modelContainer: ModelContainer
     let modelContext: ModelContext
     private var activeDownloadTasks: [UUID: BrowserDownloadTask] = [:]
+    var hasInFlightDownloads: Bool {
+        !activeDownloadTasks.isEmpty
+    }
+
     private var taskDownloads: [UUID: Download] = [:]
     private var taskDestinationURLs: [UUID: URL] = [:]
     private var progressTimers: [UUID: Timer] = [:]
