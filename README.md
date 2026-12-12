@@ -30,6 +30,8 @@ cd nfbrowser
 
 Setup checks the tools, prepares Chromium and generates `NFBrowser.xcodeproj`. Install [Homebrew](https://brew.sh/) if you need CMake, Ninja or Lefthook. The test command builds the app in the checkout and uses a temporary browser profile. It needs no signing team. See the [contributor guide](CONTRIBUTING.md) for SwiftTerm plugin approval and troubleshooting.
 
+Before extracting an attached source ZIP, [verify its SHA-256 checksum](CONTRIBUTING.md#verify-a-source-archive).
+
 To use Xcode, run `open NFBrowser.xcodeproj` and select **NFBrowser → My Mac**. To install a local development build, quit any running copy of NFBrowser and run `./scripts/install.sh --launch`. This updates `/Applications/NFBrowser.app`. Read the [update and recovery instructions](CONTRIBUTING.md#update-a-local-installation) before switching versions.
 
 ## Bring your tabs

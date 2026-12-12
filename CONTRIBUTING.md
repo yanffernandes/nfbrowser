@@ -21,6 +21,16 @@ Choose **NFBrowser → My Mac**. Debug builds use local signing. You can build a
 
 Setup prepares the Chromium Embedded Framework (CEF), compiles its C++ wrapper and generates the Xcode project. It uses matching local tools or downloads checksum-verified releases into `.build/tools`. In a local Git checkout it installs Lefthook hooks. An extracted source archive works without Git hooks.
 
+## Verify a source archive
+
+If a preview includes a file ending in `-source.zip` and a matching `.sha256` file, download both from the same [NFBrowser release](https://github.com/yanffernandes/nfbrowser/releases). Save the pair in an empty folder. Open Terminal in that folder and run this command before extracting the ZIP.
+
+```bash
+shasum -a 256 -c NFBrowser-*-source.zip.sha256
+```
+
+Look for the ZIP filename and `OK`. If verification fails, stop and download the matching pair again. The checksum covers the attached ZIP. GitHub’s [automatically generated source archives](https://docs.github.com/en/repositories/working-with-files/using-files/downloading-source-code-archives) can have different checksums. After extracting the verified ZIP, open its top-level folder and follow [Build on a Mac](#build-on-a-mac) from step 2.
+
 ## Run the same checks as CI
 
 | Goal | Command |
