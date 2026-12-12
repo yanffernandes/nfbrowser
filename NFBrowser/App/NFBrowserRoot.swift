@@ -12,7 +12,58 @@ final class PrivacyMode: ObservableObject {
 }
 
 struct NFBrowserRoot: View {
-    typealias OraRoot = NFBrowserRoot
+    @StateObject private var profile: BrowserProfile
+    @State private var window: NSWindow?
+    private let isPrivate: Bool
+
+    init(isPrivate: Bool = false) {
+        self.isPrivate = isPrivate
+        _profile = StateObject(wrappedValue: BrowserProfile {
+            try ModelConfiguration.createNFBrowserContainer(isPrivate: isPrivate)
+        })
+    }
+
+    var body: some View {
+        if let container = profile.container {
+            BrowserSessionView(container: container, isPrivate: isPrivate)
+        } else {
+            ContentUnavailableView {
+                Label("Couldn’t open this browser profile", systemImage: "externaldrive.badge.exclamationmark")
+            } description: {
+                Text("Check available disk space and access to Application Support, then try again. " +
+                    "You can also quit and reopen NFBrowser.")
+            } actions: {
+                Button("Try Again") { profile.open() }
+                Button("Quit NFBrowser") { NSApp.terminate(nil) }
+            }
+            .background(WindowReader(window: $window))
+            .onReceive(NotificationCenter.default.publisher(for: .quitRequested)) { note in
+                if let window, note.object as? NSWindow === window {
+                    NSApp.reply(toApplicationShouldTerminate: true)
+                }
+            }
+        }
+    }
+}
+
+/// A failed open can be transient. Never remove a store or open a blank profile as a side effect.
+@MainActor
+final class BrowserProfile: ObservableObject {
+    @Published private(set) var container: ModelContainer?
+    private let load: () throws -> ModelContainer
+
+    init(load: @escaping () throws -> ModelContainer) {
+        self.load = load
+        open()
+    }
+
+    func open() {
+        guard container == nil else { return }
+        container = try? load()
+    }
+}
+
+private struct BrowserSessionView: View {
     @StateObject private var appState = AppState()
     @StateObject private var keyModifierListener = KeyModifierListener()
     @StateObject private var updateService = UpdateService()
@@ -35,20 +86,10 @@ struct NFBrowserRoot: View {
     let downloadContext: ModelContext
     @State private var window: NSWindow?
 
-    init(isPrivate: Bool = false) {
+    init(container: ModelContainer, isPrivate: Bool) {
         _privacyMode = StateObject(wrappedValue: PrivacyMode(isPrivate: isPrivate))
 
-        let container: ModelContainer
-        let modelContext: ModelContext
-        do {
-            container = try ModelConfiguration.createOraContainer(isPrivate: isPrivate)
-            modelContext = ModelContext(container)
-        } catch {
-            deleteSwiftDataStore("NFBrowser/NFBrowserData.sqlite")
-            deleteSwiftDataStore("Ora/OraData.sqlite")
-            fatalError("Failed to initialize ModelContainer: \(error)")
-        }
-
+        let modelContext = ModelContext(container)
         self.tabContext = modelContext
         self.downloadContext = modelContext
         self.historyContext = modelContext

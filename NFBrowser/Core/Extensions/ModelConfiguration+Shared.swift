@@ -1,53 +1,74 @@
 import Foundation
+import SQLite3
 import SwiftData
 
 extension ModelConfiguration {
-    /// Resolved database URL with automatic migration from legacy "Ora" location to "NFBrowser"
-    static func databaseURL() -> URL {
-        let fileManager = FileManager.default
-        let appSupport = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        let newDir = appSupport.appendingPathComponent("NFBrowser", isDirectory: true)
-        let newURL = newDir.appendingPathComponent("NFBrowserData.sqlite")
-        let legacyDir = appSupport.appendingPathComponent("Ora", isDirectory: true)
-        let legacyURL = legacyDir.appendingPathComponent("OraData.sqlite")
+    /// Fresh installs and migrated profiles always use the NFBrowser directory.
+    static func databaseURL(in appSupport: URL = .applicationSupportDirectory) throws -> URL {
+        let manager = FileManager.default
+        let directory = appSupport.appendingPathComponent("NFBrowser", isDirectory: true)
+        let destination = directory.appendingPathComponent("NFBrowserData.sqlite")
+        let legacy = appSupport.appendingPathComponent("Ora/OraData.sqlite")
+        try manager.createDirectory(at: directory, withIntermediateDirectories: true)
+        guard !manager.fileExists(atPath: destination.path) else { return destination }
 
-        try? fileManager.createDirectory(at: newDir, withIntermediateDirectories: true)
-
-        // Automatically migrate legacy database files if new database doesn't exist yet
-        if !fileManager.fileExists(atPath: newURL.path), fileManager.fileExists(atPath: legacyURL.path) {
-            for suffix in ["", "-shm", "-wal"] {
-                let source = legacyDir.appendingPathComponent("OraData.sqlite\(suffix)")
-                let dest = newDir.appendingPathComponent("NFBrowserData.sqlite\(suffix)")
-                if fileManager.fileExists(atPath: source.path) {
-                    try? fileManager.copyItem(at: source, to: dest)
-                }
-            }
+        // A missing main file with surviving sidecars needs recovery, not a new empty database.
+        for suffix in ["-shm", "-wal"] where manager.fileExists(atPath: destination.path + suffix) {
+            throw CocoaError(.fileReadCorruptFile)
         }
+        guard manager.fileExists(atPath: legacy.path) else { return destination }
 
-        return fileManager.fileExists(atPath: newURL.path) ? newURL : legacyURL
+        let staging = directory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try manager.createDirectory(at: staging, withIntermediateDirectories: false)
+        defer { try? manager.removeItem(at: staging) }
+        let temporary = staging.appendingPathComponent(destination.lastPathComponent)
+        try copyLegacyDatabase(from: legacy, to: temporary)
+        try manager.moveItem(at: temporary, to: destination)
+        return destination
     }
 
-    /// Shared model configuration for the main NFBrowser database
-    static func oraDatabase(isPrivate: Bool = false) -> ModelConfiguration {
+    /// SQLite includes committed WAL changes in the snapshot. Publish it only after both handles close.
+    private static func copyLegacyDatabase(from source: URL, to destination: URL) throws {
+        var input: OpaquePointer?
+        var output: OpaquePointer?
+        defer {
+            sqlite3_close(output)
+            sqlite3_close(input)
+        }
+        guard sqlite3_open_v2(source.path, &input, SQLITE_OPEN_READONLY, nil) == SQLITE_OK else {
+            throw CocoaError(.fileReadUnknown)
+        }
+        guard sqlite3_open_v2(destination.path, &output, SQLITE_OPEN_CREATE | SQLITE_OPEN_READWRITE, nil) == SQLITE_OK,
+              let backup = sqlite3_backup_init(output, "main", input, "main")
+        else {
+            throw CocoaError(.fileWriteUnknown)
+        }
+        let result = sqlite3_backup_step(backup, -1)
+        let status = sqlite3_backup_finish(backup)
+        guard result == SQLITE_DONE, status == SQLITE_OK,
+              sqlite3_exec(output, "PRAGMA journal_mode=DELETE", nil, nil, nil) == SQLITE_OK
+        else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+    }
+
+    static func oraDatabase(isPrivate: Bool = false) throws -> ModelConfiguration {
         if isPrivate {
             return ModelConfiguration(isStoredInMemoryOnly: true)
-        } else {
-            return ModelConfiguration(
-                "OraData",
-                schema: Schema([TabContainer.self, History.self, Download.self, Folder.self, Tab.self]),
-                url: databaseURL()
-            )
         }
+        return try ModelConfiguration(
+            "OraData",
+            schema: Schema([TabContainer.self, History.self, Download.self, Folder.self, Tab.self]),
+            url: databaseURL()
+        )
     }
 
-    /// Creates a ModelContainer using the standard NFBrowser database configuration
     static func createNFBrowserContainer(isPrivate: Bool = false) throws -> ModelContainer {
         try createOraContainer(isPrivate: isPrivate)
     }
 
-    /// Creates a ModelContainer using the standard Ora database configuration
     static func createOraContainer(isPrivate: Bool = false) throws -> ModelContainer {
-        return try ModelContainer(
+        try ModelContainer(
             for: TabContainer.self, History.self, Download.self, Folder.self, Tab.self,
             configurations: oraDatabase(isPrivate: isPrivate)
         )

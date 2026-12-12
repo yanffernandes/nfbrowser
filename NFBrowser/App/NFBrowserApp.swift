@@ -55,16 +55,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 }
 
-func deleteSwiftDataStore(_ loc: String) {
-    let fileManager = FileManager.default
-    let storeURL = URL.applicationSupportDirectory.appending(path: loc)
-    let shmURL = storeURL.appendingPathExtension("-shm")
-    let walURL = storeURL.appendingPathExtension("-wal")
-    try? fileManager.removeItem(at: storeURL)
-    try? fileManager.removeItem(at: shmURL)
-    try? fileManager.removeItem(at: walURL)
-}
-
 class AppState: ObservableObject {
     @Published var showLauncher: Bool = false
     @Published var launcherSearchText: String = ""
