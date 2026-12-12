@@ -147,11 +147,14 @@ struct UpdateCard: View {
                     .foregroundStyle(.secondary)
                 } else if case .failed = phase {
                     releasesLink
-                } else if phase == .manual {
-                    releasesLink
                 }
                 Spacer(minLength: 0)
                 switch phase {
+                case let .manual(version):
+                    Button("Later") { action(.dismiss) }.buttonStyle(.plain)
+                    if let url = UpdateChannel.releasePage(for: version) {
+                        Link("View Release ↗", destination: url).buttonStyle(.borderedProminent)
+                    }
                 case .available:
                     Button("Later") { action(.dismiss) }.buttonStyle(.plain)
                     primary("Update", symbol: "arrow.down.circle", action: .confirm)
@@ -203,7 +206,7 @@ struct UpdateCard: View {
         case .checking: "Checking for updates…"
         case .unpublished: "No release available yet"
         case .current: "NF Browser is up to date"
-        case .manual: "Update manually"
+        case let .manual(version): "NF Browser \(version) is available"
         case .available: "Update available"
         case .downloading: "Downloading update"
         case .preparing: "Preparing update"
@@ -216,7 +219,7 @@ struct UpdateCard: View {
     private var subtitle: String {
         switch phase {
         case .unpublished: return "There’s no public update package for NF Browser yet."
-        case .manual: return "This build has no release signing key. See the instructions on GitHub."
+        case .manual: return "This development build requires a manual update. View the release on GitHub."
         case .checking: return "Looking for a stable release"
         case .current: return "No newer compatible release was found."
         case let .failed(message): return message

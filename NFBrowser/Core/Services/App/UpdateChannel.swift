@@ -38,6 +38,17 @@ struct UpdateChannel {
         }
     }
 
+    static func releasePage(for version: String) -> URL? {
+        guard validVersion(version) else { return nil }
+        return releases.appending(path: "tag/v" + version)
+    }
+
+    static func stableVersion(at page: URL) -> String? {
+        let version = String(page.lastPathComponent.dropFirst())
+        guard releasePage(for: version)?.absoluteString == page.absoluteString else { return nil }
+        return version
+    }
+
     func accepts(version: String, build: String, currentBuild: String, file: URL?) -> Bool {
         guard Self.validVersion(version),
               let buildNumber = UInt64(build), String(buildNumber) == build,
@@ -57,6 +68,21 @@ struct UpdateChannel {
     /// GitHub returns 404 before the first public binary. Sparkle reports that
     /// as a generic download error, which would be misleading in a source preview.
     func hasPublishedFeed() async throws -> Bool {
+        switch try await Self.head(feed).statusCode {
+        case 200 ..< 300: return true
+        case 404: return false
+        default: throw URLError(.badServerResponse)
+        }
+    }
+
+    /// Builds without the release key only offer a link. Do not parse or install an unsigned feed.
+    static func latestReleasePage() async throws -> URL {
+        let response = try await head(releases.appending(path: "latest"))
+        guard response.statusCode == 200, let url = response.url else { throw URLError(.badServerResponse) }
+        return url
+    }
+
+    private static func head(_ url: URL) async throws -> HTTPURLResponse {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.httpCookieStorage = nil
         configuration.urlCredentialStorage = nil
@@ -64,17 +90,13 @@ struct UpdateChannel {
         configuration.timeoutIntervalForResource = 20
         let session = URLSession(configuration: configuration)
         defer { session.finishTasksAndInvalidate() }
-        var request = URLRequest(url: feed, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 12)
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 12)
         request.httpMethod = "HEAD"
         let (_, response) = try await session.data(for: request)
-        guard let http = response as? HTTPURLResponse, http.url?.scheme == feed.scheme else {
+        guard let http = response as? HTTPURLResponse, http.url?.scheme == url.scheme else {
             throw URLError(.badServerResponse)
         }
-        switch http.statusCode {
-        case 200 ..< 300: return true
-        case 404: return false
-        default: throw URLError(.badServerResponse)
-        }
+        return http
     }
 }
 
@@ -85,7 +107,6 @@ struct BrowserUpdate: Equatable {
     let summary: String?
 
     var notesURL: URL? {
-        guard UpdateChannel.validVersion(version) else { return nil }
-        return URL(string: "\(UpdateChannel.releases)/tag/v\(version)")
+        UpdateChannel.releasePage(for: version)
     }
 }

@@ -2,13 +2,13 @@ import Foundation
 import SwiftUI
 
 enum UpdatePhase: Equatable {
-    case idle, checking, current, unpublished, manual
+    case idle, checking, current, unpublished, manual(String)
     case available, downloading(Int?), preparing(Int?), ready, restarting
     case failed(String)
 
     var isBusy: Bool {
         switch self {
-        case .checking, .available, .downloading, .preparing, .ready, .restarting: true
+        case .checking, .available, .manual, .downloading, .preparing, .ready, .restarting: true
         default: false
         }
     }
@@ -40,6 +40,7 @@ final class UpdateService: ObservableObject {
     let channel: UpdateChannel
     private let defaults: UserDefaults
     private let probe: () async throws -> Bool
+    private let manualReleasePage: (() async throws -> URL)?
     private let prepareForRestart: @MainActor () throws -> Void
     private lazy var driver = SparkleUpdateDriver(service: self)
     private var checkTask: Task<Void, Never>?
@@ -57,12 +58,19 @@ final class UpdateService: ObservableObject {
         defaults: UserDefaults = .standard,
         channel: UpdateChannel = .current,
         probe: (() async throws -> Bool)? = nil,
+        manualReleasePage: (() async throws -> URL)? = nil,
         prepareForRestart: @escaping @MainActor () throws
             -> Void = { try BrowserWindowRegistry.shared.prepareForUpdate() }
     ) {
         self.channel = channel
         self.defaults = defaults
         self.probe = probe ?? { try await channel.hasPublishedFeed() }
+        let key = Bundle.main.object(forInfoDictionaryKey: "SUPublicEDKey") as? String
+        if let key, Data(base64Encoded: key)?.count == 32 {
+            self.manualReleasePage = manualReleasePage
+        } else {
+            self.manualReleasePage = manualReleasePage ?? UpdateChannel.latestReleasePage
+        }
         self.prepareForRestart = prepareForRestart
         lastCheck = defaults.object(forKey: Self.lastCheckKey) as? Date
     }
@@ -89,11 +97,14 @@ final class UpdateService: ObservableObject {
             do {
                 let published = try await probe()
                 guard !Task.isCancelled, let self else { return }
-                checkTask = nil
                 guard published else { return finish(.unpublished) }
-                guard let key = Bundle.main.object(forInfoDictionaryKey: "SUPublicEDKey") as? String,
-                      Data(base64Encoded: key)?.count == 32
-                else { return finish(.manual) }
+                if let manualReleasePage {
+                    let page = try await manualReleasePage()
+                    guard !Task.isCancelled else { return }
+                    checkTask = nil
+                    return showManualRelease(at: page)
+                }
+                checkTask = nil
                 do {
                     try driver.startCheck()
                 } catch {
@@ -110,11 +121,26 @@ final class UpdateService: ObservableObject {
         decline = cancel
     }
 
+    private func showManualRelease(at page: URL) {
+        guard let version = UpdateChannel.stableVersion(at: page),
+              let installed = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
+              UpdateChannel.validVersion(installed)
+        else { return fail("Couldn’t confirm the latest NF Browser release on GitHub.") }
+        guard installed.compare(version, options: .numeric) == .orderedAscending else { return finish(.current) }
+        recordCheck()
+        guard !isSnoozed("v" + version) else { return reset() }
+        phase = .manual(version)
+    }
+
+    private func isSnoozed(_ identifier: String) -> Bool {
+        guard !userInitiated, defaults.string(forKey: "updates.snoozedBuild") == identifier,
+              let until = defaults.object(forKey: "updates.snoozedUntil") as? Date else { return false }
+        return until > Date()
+    }
+
     func present(_ update: BrowserUpdate, ready: Bool, accept: @escaping () -> Void, later: @escaping () -> Void) {
         recordCheck()
-        if !userInitiated, !ready, defaults.string(forKey: "updates.snoozedBuild") == update.build,
-           let until = defaults.object(forKey: "updates.snoozedUntil") as? Date, until > Date()
-        {
+        if !ready, isSnoozed(update.build) {
             reset()
             later()
             return
@@ -195,8 +221,13 @@ final class UpdateService: ObservableObject {
         if case .preparing = phase {
             return minimize(true)
         }
-        if phase == .available, let release {
-            defaults.set(release.build, forKey: "updates.snoozedBuild")
+        let snoozeID: String? = switch phase {
+        case .available: release?.build
+        case let .manual(version): "v" + version
+        default: nil
+        }
+        if let snoozeID {
+            defaults.set(snoozeID, forKey: "updates.snoozedBuild")
             defaults.set(Date().addingTimeInterval(24 * 60 * 60), forKey: "updates.snoozedUntil")
         }
         let reply = decline

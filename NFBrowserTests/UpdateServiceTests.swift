@@ -111,6 +111,49 @@ struct UpdateServiceTests {
         #expect(service.lastCheck == nil)
     }
 
+    @Test func aDevelopmentBuildCanAnnounceANewerVersionWithoutOfferingInstallation() async throws {
+        let defaults = try store()
+        let page = try #require(UpdateChannel.releasePage(for: "1000.2.10"))
+        let service = UpdateService(defaults: defaults, probe: { true }, manualReleasePage: { page })
+        service.checkForUpdates(inBackground: true)
+        try await settle(service)
+        #expect(service.phase == .manual("1000.2.10"))
+        #expect(service.shouldShowCard(inPrivateWindow: false))
+        #expect(!service.shouldShowCard(inPrivateWindow: true))
+        #expect(service.release == nil)
+        service.performAction()
+        #expect(service.phase == .manual("1000.2.10"))
+        #expect(!service.consumeApprovedRestart())
+        service.dismiss()
+
+        defaults.removeObject(forKey: "updates.lastAttempt")
+        service.checkForUpdates(inBackground: true)
+        try await settle(service)
+        #expect(service.phase == .idle)
+        service.checkForUpdates()
+        try await settle(service)
+        #expect(service.phase == .manual("1000.2.10"))
+    }
+
+    @Test func manualNotificationsRejectForeignOrUnstableTagsAndIgnoreOldVersions() async throws {
+        for url in [
+            "https://example.com/yanffernandes/nfbrowser/releases/tag/v1.0.0",
+            "https://github.com/another/nfbrowser/releases/tag/v1.0.0",
+            "\(UpdateChannel.releases)/tag/v1.0.0-preview.1",
+            "\(UpdateChannel.releases)/tag/v1.0.0?next=https://example.com",
+            "\(UpdateChannel.releases)/tag/a1.0.0"
+        ] {
+            let page = try #require(URL(string: url))
+            #expect(UpdateChannel.stableVersion(at: page) == nil)
+        }
+        let oldPage = try #require(UpdateChannel.releasePage(for: "0.0.1"))
+        let service = try UpdateService(defaults: store(), probe: { true }, manualReleasePage: { oldPage })
+        service.checkForUpdates()
+        try await settle(service)
+        #expect(service.phase == .current)
+        #expect(service.release == nil)
+    }
+
     @Test func laterAppliesOnlyToTheSameBuildAndManualChecksCanBringItBack() throws {
         let service = try UpdateService(defaults: store(), probe: { false })
         var declines = 0
