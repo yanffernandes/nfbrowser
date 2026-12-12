@@ -258,6 +258,12 @@ struct NFBrowserCommands: Commands {
             }
         }
 
+        applicationCommands
+    }
+
+    /// Keep each builder within the ten-command limit in the macOS 26 SDK.
+    @CommandsBuilder
+    private var applicationCommands: some Commands {
         CommandGroup(replacing: .appInfo) {
             Button("About NF Browser") { showAboutWindow() }
         }
