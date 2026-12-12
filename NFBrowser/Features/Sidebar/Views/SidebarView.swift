@@ -17,7 +17,7 @@ struct SidebarView: View {
     @Query var rawContainers: [TabContainer]
 
     private var containers: [TabContainer] {
-        rawContainers.sorted(by: TabContainer.stableSort)
+        rawContainers.filter { !tabManager.deletingSpaceIDs.contains($0.id) }.sorted(by: TabContainer.stableSort)
     }
 
     @ObserveInjection var inject
@@ -145,7 +145,8 @@ struct SidebarView: View {
     // MARK: - Spaces Content
 
     private var spacesContent: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        let spaces = containers
+        return VStack(alignment: .leading, spacing: 0) {
             if sidebarManager.sidebarPosition == .secondary, !toolbarManager.isToolbarHidden {
                 Spacer().frame(height: 8)
             } else if appState.isFullscreen, !toolbarManager.isToolbarHidden {
@@ -153,7 +154,7 @@ struct SidebarView: View {
             } else {
                 SidebarHeader()
             }
-            SidebarSpacePager(containers: containers)
+            SidebarSpacePager(containers: spaces)
 
             if shouldShowMediaWidget {
                 GlobalMediaPlayer()
@@ -165,7 +166,7 @@ struct SidebarView: View {
             if !privacyMode.isPrivate {
                 HStack(spacing: 4) {
                     DownloadsWidget()
-                    ContainerSwitcher(onContainerSelected: onContainerSelected)
+                    ContainerSwitcher(orderedContainers: spaces, onContainerSelected: onContainerSelected)
                     NewContainerButton()
                 }
                 .padding(.horizontal, 10)
@@ -183,8 +184,7 @@ struct SidebarView: View {
     }
 
     private func onContainerSelected(container: TabContainer) {
-        withAnimation(InterfaceMotion.standard) {
-            tabManager.activateContainer(container)
-        }
+        guard container.id != tabManager.activeContainer?.id else { return }
+        tabManager.activateContainer(container)
     }
 }

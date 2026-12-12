@@ -40,6 +40,8 @@ private struct ClosedTabSnapshot {
 
 @MainActor
 class TabManager: ObservableObject {
+    private static let windows = NSHashTable<TabManager>.weakObjects()
+    @Published private(set) var deletingSpaceIDs: Set<UUID> = []
     @Published var activeContainer: TabContainer?
     @Published var activeTab: Tab?
     @Published var peekTab: Tab?
@@ -74,6 +76,7 @@ class TabManager: ObservableObject {
     let tabSearchingService: TabSearchingProviding
 
     private var cleanupTimer: Timer?
+    private var prewarmTask: Task<Void, Never>?
     private var recentlyClosedTabs: [ClosedTabSnapshot] = []
     private let maxRecentlyClosedTabs = 5
     private var accessStampItem: DispatchWorkItem?
@@ -90,6 +93,8 @@ class TabManager: ObservableObject {
         self.mediaController = mediaController
         self.tabSearchingService = tabSearchingService
         self.modelContext.undoManager = nil
+        deletingSpaceIDs = siblingWindows.first?.deletingSpaceIDs ?? []
+        Self.windows.add(self)
         initializeActiveContainerAndTab()
 
         // Start automatic cleanup timer (every minute)
@@ -98,6 +103,7 @@ class TabManager: ObservableObject {
 
     deinit {
         cleanupTimer?.invalidate()
+        prewarmTask?.cancel()
         accessStampItem?.cancel()
     }
 
@@ -190,19 +196,22 @@ class TabManager: ObservableObject {
 
     func prewarmTabs(in container: TabContainer) {
         let containerID = container.id
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
-            // A swipe or deletion can invalidate the original SwiftData objects during the delay.
-            guard let self, let current = self.activeContainer, current.id == containerID else { return }
-            let tabsToWarm = current.tabs.lazy.filter {
-                !$0.isWebViewReady && ($0.type == .fav || $0.type == .pinned)
-            }
-            for tab in tabsToWarm.prefix(6) {
+        prewarmTask?.cancel()
+        prewarmTask = Task { @MainActor [weak self] in
+            // Stagger page creation, resolving the live selection after each delay.
+            for _ in 0 ..< 6 {
+                try? await Task.sleep(for: .milliseconds(300))
+                guard !Task.isCancelled, let self, let current = activeContainer, current.id == containerID,
+                      let tab = current.tabs.first(where: {
+                          !$0.isWebViewReady && ($0.type == .fav || $0.type == .pinned)
+                      })
+                else { return }
                 tab.restoreTransientState(
-                    historyManager: tab.historyManager ?? HistoryManager(
+                    historyManager: tab.historyManager ?? self.historyManager ?? HistoryManager(
                         modelContainer: self.modelContainer,
                         modelContext: self.modelContext
                     ),
-                    downloadManager: tab.downloadManager ?? DownloadManager(
+                    downloadManager: tab.downloadManager ?? self.downloadManager ?? DownloadManager(
                         modelContainer: self.modelContainer,
                         modelContext: self.modelContext
                     ),
@@ -287,59 +296,53 @@ class TabManager: ObservableObject {
         objectWillChange.send()
     }
 
-    func deleteContainer(_ container: TabContainer) {
-        let containerId = container.id
-        let engineKind = container.engineKind
-        Task { @MainActor in
-            try PasswordManagerService.shared.deleteEntries(for: containerId)
+    private var siblingWindows: [TabManager] {
+        Self.windows.allObjects.filter { $0.modelContainer === modelContainer }
+    }
 
-            await PrivacyService.clearAllWebsiteData(for: containerId, engineKind: engineKind)
-
-            guard let persistedContainer = fetchContainer(id: containerId) else {
-                SettingsStore.shared.removeContainerSettings(for: containerId)
-                return
-            }
-
-            let wasActiveContainer = activeContainer?.id == containerId
-            prepareForContainerDeletion(isActiveContainer: wasActiveContainer)
-            deleteContainerContents(persistedContainer, containerId: containerId)
-
-            // Save child deletions before deleting the container.
-            // In practice, SwiftData can fail when the parent and children are
-            // removed in the same save pass while non-optional inverse
-            // relationships still exist.
-            try? modelContext.save()
-
-            guard let containerToDelete = fetchContainer(id: containerId) else {
-                SettingsStore.shared.removeContainerSettings(for: containerId)
-                activateFallbackContainerIfNeeded(afterDeletingActiveContainer: wasActiveContainer)
-                return
-            }
-
-            modelContext.delete(containerToDelete)
-            try? modelContext.save()
-            SettingsStore.shared.removeContainerSettings(for: containerId)
-
-            activateFallbackContainerIfNeeded(afterDeletingActiveContainer: wasActiveContainer)
+    /// Resolve the ID again when the dialog is confirmed. The space may already be
+    /// pending in another window, or it may now be the last one.
+    @discardableResult
+    func deleteContainer(
+        id: UUID,
+        clearPrivateData: @MainActor (UUID, BrowserEngineKind) async throws -> Void = { id, engine in
+            try PasswordManagerService.shared.deleteEntries(for: id)
+            await PrivacyService.clearAllWebsiteData(for: id, engineKind: engine)
         }
+    ) async throws -> Bool {
+        let spaces = fetchContainers()
+        guard spaces.count > 1, let space = spaces.first(where: { $0.id == id }) else { return false }
+        let engine = space.engineKind
+        let windows = siblingWindows
+        for window in windows where window.modelContext.hasChanges {
+            try window.modelContext.save()
+        }
+        for window in windows {
+            window.prepareForContainerDeletion(id)
+        }
+        defer {
+            for window in siblingWindows {
+                window.deletingSpaceIDs.remove(id)
+                window.historyManager?.historyRevision += 1
+            }
+        }
+
+        try await clearPrivateData(id, engine)
+        try await SpaceDeletion.removeRecords(for: id, in: modelContainer)
+        SettingsStore.shared.removeContainerSettings(for: id)
+        return true
     }
 
     func activateContainer(_ container: TabContainer, activateLastAccessedTab: Bool = true) {
+        guard !deletingSpaceIDs.contains(container.id) else { return }
         activeContainer = container
-        container.lastAccessedAt = Date()
-
-        // Set the most recently accessed tab in the container
-        if let lastAccessedTab = container.tabs
-            .sorted(by: { $0.lastAccessedAt ?? Date() > $1.lastAccessedAt ?? Date() }).first,
-            lastAccessedTab.isWebViewReady
-        {
-            activeTab?.maybeIsActive = false
-            activeTab = lastAccessedTab
-            activeTab?.maybeIsActive = true
-            lastAccessedTab.lastAccessedAt = Date()
-        } else {
-            activeTab = nil
-        }
+        let now = Date()
+        container.lastAccessedAt = now
+        let latest = container.tabs.max { ($0.lastAccessedAt ?? .distantPast) < ($1.lastAccessedAt ?? .distantPast) }
+        activeTab?.maybeIsActive = false
+        activeTab = activateLastAccessedTab && latest?.isWebViewReady == true ? latest : nil
+        activeTab?.maybeIsActive = true
+        activeTab?.lastAccessedAt = now
 
         prewarmTabs(in: container)
         try? modelContext.save()
@@ -465,7 +468,7 @@ extension TabManager {
 
     func activateTab(_ tab: Tab) {
         let previousTab = activeTab
-        guard previousTab?.id != tab.id else { return }
+        guard !deletingSpaceIDs.contains(tab.container.id), previousTab?.id != tab.id else { return }
 
         // The page and the selection change on this turn. The access stamp is a
         // store write, so it waits until after the frame instead of blocking the click.
@@ -633,7 +636,7 @@ extension TabManager {
     private func fetchContainers() -> [TabContainer] {
         do {
             let descriptor = FetchDescriptor<TabContainer>(sortBy: [SortDescriptor(\.lastAccessedAt, order: .reverse)])
-            return try modelContext.fetch(descriptor)
+            return try modelContext.fetch(descriptor).filter { !deletingSpaceIDs.contains($0.id) }
         } catch {
             // Failed to fetch containers
         }
@@ -684,51 +687,30 @@ private extension TabManager {
         }
     }
 
-    func prepareForContainerDeletion(isActiveContainer: Bool) {
-        guard isActiveContainer else { return }
-
-        activeTab?.maybeIsActive = false
-        activeTab = nil
-        activeContainer = nil
-    }
-
-    func deleteContainerContents(_ container: TabContainer, containerId: UUID) {
-        for tab in Array(container.tabs) {
+    func prepareForContainerDeletion(_ id: UUID) {
+        deletingSpaceIDs.insert(id)
+        recentlyClosedTabs.removeAll { $0.containerID == id }
+        if peekTab?.container.id == id {
+            peekTab?.destroyWebView()
+            peekTab = nil
+        }
+        if splitTab?.container.id == id {
+            splitTab = nil
+        }
+        if activeContainer?.id == id {
+            activeTab?.maybeIsActive = false
+            activeTab = nil
+            activeContainer = nil
+            if let fallback = fetchContainers().first {
+                activateContainer(fallback)
+            }
+        }
+        guard let container = fetchContainer(id: id) else { return }
+        for tab in container.tabs {
             if tab.isWebViewReady {
                 tab.destroyWebView()
             }
             mediaController.removeSession(for: tab.id)
-            modelContext.delete(tab)
-        }
-
-        for folder in Array(container.folders) {
-            modelContext.delete(folder)
-        }
-
-        for history in fetchHistory(for: containerId) {
-            modelContext.delete(history)
-        }
-    }
-
-    func activateFallbackContainerIfNeeded(afterDeletingActiveContainer wasActiveContainer: Bool) {
-        guard wasActiveContainer else { return }
-
-        if let nextContainer = fetchContainers().first {
-            activateContainer(nextContainer)
-        } else {
-            _ = createContainer()
-        }
-    }
-
-    func fetchHistory(for containerId: UUID) -> [History] {
-        let descriptor = FetchDescriptor<History>(
-            predicate: #Predicate { $0.container?.id == containerId }
-        )
-
-        do {
-            return try modelContext.fetch(descriptor)
-        } catch {
-            return []
         }
     }
 }

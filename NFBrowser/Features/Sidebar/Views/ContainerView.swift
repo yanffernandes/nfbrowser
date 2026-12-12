@@ -14,6 +14,8 @@ struct ContainerView: View {
     @State private var draggedItem: UUID?
 
     var body: some View {
+        let ordered = container.tabs.sorted { $0.order > $1.order }
+        let normalTabs = ordered.filter { $0.type == .normal }
         VStack(alignment: .leading, spacing: 12) {
             if toolbarManager.isToolbarHidden {
                 SidebarURLDisplay()
@@ -52,7 +54,7 @@ struct ContainerView: View {
                 .padding(.top, 2)
 
                 FavTabsGrid(
-                    tabs: favoriteTabs,
+                    tabs: ordered.filter { $0.type == .fav },
                     draggedItem: $draggedItem,
                     onDrag: dragTab,
                     selectedContainerId: selectedContainer,
@@ -86,7 +88,7 @@ struct ContainerView: View {
                 VStack(alignment: .leading, spacing: 14) {
                     if !privacyMode.isPrivate {
                         PinnedTabsList(
-                            tabs: pinnedTabs,
+                            tabs: ordered.filter { $0.type == .pinned && $0.folder == nil },
                             draggedItem: $draggedItem,
                             onDrag: dragTab,
                             onSelect: selectTab,
@@ -113,29 +115,12 @@ struct ContainerView: View {
                         onClose: removeTab,
                         onDuplicate: duplicateTab,
                         onMoveToContainer: moveTab,
-                        onAddNewTab: addNewTab
+                        onAddNewTab: addNewTab,
+                        containers: containers
                     )
                 }
             }
         }
-    }
-
-    private var favoriteTabs: [Tab] {
-        return container.tabs
-            .filter { $0.type == .fav }
-            .sorted(by: { $0.order > $1.order })
-    }
-
-    private var pinnedTabs: [Tab] {
-        return container.tabs
-            .sorted(by: { $0.order > $1.order })
-            .filter { $0.type == .pinned && $0.folder == nil }
-    }
-
-    private var normalTabs: [Tab] {
-        return container.tabs
-            .sorted(by: { $0.order > $1.order })
-            .filter { $0.type == .normal }
     }
 
     private func addNewTab() {

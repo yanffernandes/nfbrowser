@@ -17,9 +17,7 @@ struct NFBrowserRoot: View {
 
     init(isPrivate: Bool = false) {
         self.isPrivate = isPrivate
-        _profile = StateObject(wrappedValue: BrowserProfile {
-            try ModelConfiguration.createNFBrowserContainer(isPrivate: isPrivate)
-        })
+        _profile = StateObject(wrappedValue: BrowserProfile.forWindow(isPrivate: isPrivate))
     }
 
     var body: some View {
@@ -42,6 +40,14 @@ struct NFBrowserRoot: View {
 /// A failed open can be transient. Never remove a store or open a blank profile as a side effect.
 @MainActor
 final class BrowserProfile: ObservableObject {
+    /// Share the persistent store across windows, while keeping each window's own ModelContext.
+    static let regular = BrowserProfile { try ModelConfiguration.createNFBrowserContainer() }
+
+    static func forWindow(isPrivate: Bool) -> BrowserProfile {
+        guard isPrivate else { return regular }
+        return BrowserProfile { try ModelConfiguration.createNFBrowserContainer(isPrivate: true) }
+    }
+
     @Published private(set) var container: ModelContainer?
     private let load: () throws -> ModelContainer
 

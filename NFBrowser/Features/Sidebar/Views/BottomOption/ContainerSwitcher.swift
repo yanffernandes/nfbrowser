@@ -1,8 +1,8 @@
 import AppKit
-import SwiftData
 import SwiftUI
 
 struct ContainerSwitcher: View {
+    let orderedContainers: [TabContainer]
     let onContainerSelected: (TabContainer) -> Void
 
     @Environment(\.theme) private var theme
@@ -10,7 +10,6 @@ struct ContainerSwitcher: View {
     @Environment(\.window) private var window: NSWindow?
     @EnvironmentObject var tabManager: TabManager
     @EnvironmentObject var dialogManager: DialogManager
-    @Query var containers: [TabContainer]
 
     @State private var hoveredContainer: UUID?
 
@@ -27,7 +26,7 @@ struct ContainerSwitcher: View {
 
             if needsScroll {
                 ScrollViewReader { proxy in
-                    ScrollView(.horizontal, showsIndicators: false) {
+                    ScrollView(.horizontal) {
                         HStack(spacing: itemSpacing) {
                             ForEach(orderedContainers, id: \.id) { container in
                                 containerButton(for: container)
@@ -37,6 +36,7 @@ struct ContainerSwitcher: View {
                         }
                         .frame(height: 28)
                     }
+                    .scrollIndicators(.never, axes: .horizontal)
                     .onAppear {
                         if let activeId = tabManager.activeContainer?.id {
                             proxy.scrollTo(activeId, anchor: .center)
@@ -70,10 +70,6 @@ struct ContainerSwitcher: View {
         }
         .padding(0)
         .frame(height: 28)
-    }
-
-    private var orderedContainers: [TabContainer] {
-        containers.sorted(by: TabContainer.stableSort)
     }
 
     @ViewBuilder
@@ -164,17 +160,32 @@ struct ContainerSwitcher: View {
                 }
             }
             Button("Delete Space") {
+                let id = container.id
+                let name = container.name
                 dialogManager.confirm(
-                    title: "Delete \"\(container.name)\"?",
-                    message: "All tabs in this space will be permanently removed.",
+                    title: "Delete \"\(name)\"?",
+                    message: "Permanently delete this space’s tabs, folders, history, site data and saved passwords?",
                     icon: .spaceCards,
-                    confirmLabel: "Delete",
+                    confirmLabel: "Delete Space",
                     variant: .destructive
                 ) {
-                    tabManager.deleteContainer(container)
+                    Task { await removeSpace(id, name: name) }
                 }
             }
-            .disabled(containers.count == 1) // disabled to avoid crashes
+            .disabled(orderedContainers.count < 2)
+        }
+    }
+
+    @MainActor
+    private func removeSpace(_ id: UUID, name: String) async {
+        let progress = ToastManager.shared.show("Deleting \(name)…", type: .info, duration: 60)
+        defer { ToastManager.shared.dismiss(id: progress) }
+        do {
+            if try await tabManager.deleteContainer(id: id) {
+                ToastManager.shared.show("Deleted \(name)")
+            }
+        } catch {
+            ToastManager.shared.show("Couldn’t finish deleting \(name). Please try again.", type: .error)
         }
     }
 }

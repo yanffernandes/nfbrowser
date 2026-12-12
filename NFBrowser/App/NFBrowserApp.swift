@@ -110,9 +110,7 @@ struct NFBrowserApp: App {
     typealias OraApp = NFBrowserApp
     @NSApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
 
-    /// Shared model container that uses the same configuration as the main browser
-    private let sharedModelContainer: ModelContainer? =
-        try? ModelConfiguration.createOraContainer(isPrivate: false)
+    @StateObject private var profile = BrowserProfile.regular
 
     var body: some Scene {
         WindowGroup(id: "normal") {
@@ -136,7 +134,7 @@ struct NFBrowserApp: App {
         .handlesExternalEvents(matching: [])
 
         WindowGroup("Settings", id: "settings") {
-            if let sharedModelContainer {
+            if let sharedModelContainer = profile.container {
                 SettingsWindowRoot()
                     .environmentObject(AppearanceManager.shared)
                     .environmentObject(UpdateService.shared)

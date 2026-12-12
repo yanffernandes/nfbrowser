@@ -5,6 +5,18 @@ import SwiftData
 import Testing
 
 struct ProfileStorageTests {
+    @Test @MainActor func regularWindowsShareAStoreButPrivateWindowsStayIndependent() throws {
+        let regular = BrowserProfile.forWindow(isPrivate: false)
+        let other = BrowserProfile.forWindow(isPrivate: false)
+        let first = BrowserProfile.forWindow(isPrivate: true)
+        let second = BrowserProfile.forWindow(isPrivate: true)
+        let persistent = try #require(regular.container)
+        let ephemeral = try #require(first.container)
+        #expect(persistent === other.container)
+        #expect(ephemeral !== persistent)
+        #expect(ephemeral !== second.container)
+    }
+
     private func withDirectory(_ test: (URL) throws -> Void) throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)

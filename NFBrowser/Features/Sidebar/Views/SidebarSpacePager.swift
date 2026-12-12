@@ -29,7 +29,8 @@ struct SidebarSpacePager: View {
             }
             .scrollTargetLayout()
         }
-        .scrollIndicators(.hidden, axes: .horizontal)
+        // Space buttons already indicate the page. A connected mouse can override .hidden.
+        .scrollIndicators(.never, axes: .horizontal)
         .scrollTargetBehavior(.paging)
         .scrollPosition(id: $visibleID, anchor: .center)
         .onChange(of: tabManager.activeContainer?.id) { alignToSelection() }
