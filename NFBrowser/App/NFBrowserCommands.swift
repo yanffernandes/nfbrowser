@@ -9,6 +9,7 @@ struct NFBrowserCommands: Commands {
     @AppStorage("ui.toolbar.showfullurl") private var showFullURL: Bool = false
     @Environment(\.openWindow) private var openWindow
     @FocusedValue(\.hostsUpdateCard) private var hostsUpdateCard
+    @FocusedObject private var focusedTabs: TabManager?
 
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
@@ -48,18 +49,7 @@ struct NFBrowserCommands: Commands {
             }())
         }
 
-        CommandGroup(replacing: .undoRedo) {
-            Button("Reopen Closed Tab") {
-                NotificationCenter.default.post(name: .restoreLastTab, object: nil)
-            }
-            .keyboardShortcut("z", modifiers: [.command])
-
-            Button("Redo") {
-                // Redo placeholder
-            }
-            .keyboardShortcut("z", modifiers: [.command, .shift])
-            .disabled(true)
-
+        CommandGroup(after: .undoRedo) {
             Divider()
 
             Button("Find in Page") {
@@ -154,6 +144,17 @@ struct NFBrowserCommands: Commands {
             }
             .keyboardShortcut(KeyboardShortcuts.History.show.keyboardShortcut)
 
+            Menu("Recently Closed") {
+                if let focusedTabs {
+                    ForEach(focusedTabs.recentlyClosedTabs.reversed()) { item in
+                        Button(item.menuTitle) { focusedTabs.restoreClosedTab(id: item.id) }
+                    }
+                    Divider()
+                    Button("Clear List") { focusedTabs.clearRecentlyClosedTabs() }
+                }
+            }
+            .disabled(focusedTabs?.recentlyClosedTabs.isEmpty != false)
+
             Divider()
 
             Button("Clear Browsing History...") {
@@ -178,9 +179,10 @@ struct NFBrowserCommands: Commands {
             .keyboardShortcut("s", modifiers: [.command, .option])
 
             Button("Reopen Closed Tab") {
-                NotificationCenter.default.post(name: .restoreLastTab, object: nil)
+                focusedTabs?.restoreLastTab()
             }
             .keyboardShortcut(KeyboardShortcuts.Tabs.restore.keyboardShortcut)
+            .disabled(focusedTabs?.recentlyClosedTabs.isEmpty != false)
 
             Divider()
 

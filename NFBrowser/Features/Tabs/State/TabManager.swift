@@ -4,9 +4,11 @@ import SwiftUI
 
 // MARK: - Tab Manager
 
-private struct ClosedTabSnapshot {
+struct ClosedTabSnapshot: Identifiable {
     let id: UUID
     let containerID: UUID
+    let folderID: UUID?
+    let menuTitle: String
     let url: URL
     let savedURL: URL?
     let title: String
@@ -23,6 +25,10 @@ private struct ClosedTabSnapshot {
     init(tab: Tab) {
         id = tab.id
         containerID = tab.container.id
+        folderID = tab.folder?.id
+        let displayTitle = tab.displayTitle.split(whereSeparator: \.isNewline).joined(separator: " ")
+        let shortTitle = displayTitle.count > 65 ? String(displayTitle.prefix(64)) + "…" : displayTitle
+        menuTitle = "\(shortTitle)  ·  \(tab.container.name)"
         url = tab.url
         savedURL = tab.savedURL
         title = tab.title
@@ -77,8 +83,8 @@ class TabManager: ObservableObject {
 
     private var cleanupTimer: Timer?
     private var prewarmTask: Task<Void, Never>?
-    private var recentlyClosedTabs: [ClosedTabSnapshot] = []
-    private let maxRecentlyClosedTabs = 5
+    @Published private(set) var recentlyClosedTabs: [ClosedTabSnapshot] = []
+    private let maxRecentlyClosedTabs = 10
     private var accessStampItem: DispatchWorkItem?
     private var accessStampTabID: UUID?
 
@@ -427,11 +433,36 @@ extension TabManager {
     }
 
     func restoreLastTab() {
-        guard let snapshot = recentlyClosedTabs.popLast() else { return }
-        let container = fetchContainers()
-            .first(where: { $0.id == snapshot.containerID }) ?? activeContainer ?? createContainer()
+        guard let id = recentlyClosedTabs.last?.id else { return }
+        restoreClosedTab(id: id)
+    }
 
-        shiftRestoredTabOrders(in: container, restoring: snapshot)
+    func clearRecentlyClosedTabs() {
+        recentlyClosedTabs.removeAll()
+    }
+
+    static func forgetClosedTabs(in profile: ModelContainer, spaceID: UUID? = nil, urlString: String? = nil) {
+        for window in windows.allObjects where window.modelContainer === profile {
+            window.recentlyClosedTabs.removeAll { item in
+                (spaceID == nil || spaceID == item.containerID) &&
+                    (urlString == nil || item.url.absoluteString == urlString)
+            }
+        }
+    }
+
+    func restoreClosedTab(id: UUID) {
+        guard let index = recentlyClosedTabs.lastIndex(where: { $0.id == id }) else { return }
+        let snapshot = recentlyClosedTabs.remove(at: index)
+        // Reopening in another space could load a URL with the wrong account.
+        guard !deletingSpaceIDs.contains(snapshot.containerID),
+              let container = fetchContainer(id: snapshot.containerID),
+              !container.tabs.contains(where: { $0.id == id })
+        else { return }
+        let folder = container.folders.first { $0.id == snapshot.folderID }
+        folder?.isOpened = true
+        if container.tabs.contains(where: { $0.type == snapshot.type && $0.order == snapshot.order }) {
+            shiftRestoredTabOrders(in: container, restoring: snapshot)
+        }
 
         let restoredTab = Tab(
             id: snapshot.id,
@@ -443,7 +474,8 @@ extension TabManager {
             type: snapshot.type,
             order: snapshot.order,
             tabManager: self,
-            isPrivate: snapshot.isPrivate
+            isPrivate: snapshot.isPrivate,
+            folder: folder
         )
         restoredTab.customTitle = snapshot.customTitle
         restoredTab.savedURL = snapshot.savedURL
@@ -453,7 +485,9 @@ extension TabManager {
         restoredTab.backgroundColorHex = snapshot.backgroundColorHex
 
         modelContext.insert(restoredTab)
-        container.tabs.append(restoredTab)
+        if !container.tabs.contains(where: { $0.id == id }) {
+            container.tabs.append(restoredTab)
+        }
         activateTab(restoredTab)
         try? modelContext.save()
     }
@@ -668,6 +702,7 @@ extension TabManager {
     }
 
     private func trackRecentlyClosedTab(_ tab: Tab) {
+        recentlyClosedTabs.removeAll { $0.id == tab.id }
         recentlyClosedTabs.append(ClosedTabSnapshot(tab: tab))
         if recentlyClosedTabs.count > maxRecentlyClosedTabs {
             recentlyClosedTabs.removeFirst(recentlyClosedTabs.count - maxRecentlyClosedTabs)

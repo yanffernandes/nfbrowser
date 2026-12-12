@@ -13,7 +13,7 @@
 ## Everyday browsing
 
 - **Organize your sidebar.** Keep favorites at the top, pin pages inside folders and drag tabs into order. Switch spaces to move between accounts without mixing their cookies and site storage.
-- **Keep your place.** Check a link in Peek, close it with Escape or turn it into a tab. Use Split View to compare pages side by side. Search history in one space or across all spaces.
+- **Keep your place.** Preview links in Peek or compare two pages in Split View. Use **⌘⇧T** to reopen the last closed tab or pick one in **History → Recently Closed**. The tab returns to its space and, if still available, its folder.
 - **Choose the engine per space.** Start with WebKit or use Chromium through CEF. Compare the same site in both engines, preview viewport sizes and adjust content blocking per space.
 - **Work alongside an agent.** Open the terminal from the toolbar and run a local CLI next to the current page. An agent can inspect the page and use browser actions. The terminal runs with your macOS permissions. Review [how agent access works](SECURITY.md) before connecting a tool.
 

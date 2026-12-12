@@ -137,6 +137,7 @@ private struct BrowserSessionView: View {
             .environment(\.window, window)
             .environmentObject(appState)
             .environmentObject(tabManager)
+            .focusedSceneObject(tabManager)
             .environmentObject(historyManager)
             .environmentObject(mediaController)
             .environmentObject(keyModifierListener)
@@ -277,14 +278,6 @@ private struct BrowserSessionView: View {
                         tabManager.closeActiveTab()
                     }
                 }
-                NotificationCenter.default.addObserver(forName: .restoreLastTab, object: nil, queue: .main) { note in
-                    Task { @MainActor in
-                        if let source = note.object as? NSWindow {
-                            guard source === window ?? NSApp.keyWindow else { return }
-                        }
-                        tabManager.restoreLastTab()
-                    }
-                }
                 NotificationCenter.default.addObserver(forName: .toggleSplitView, object: nil, queue: .main) { note in
                     Task { @MainActor in
                         if let source = note.object as? NSWindow {
@@ -373,22 +366,6 @@ private struct BrowserSessionView: View {
                         }
                     }
 
-                    let chars = event.charactersIgnoringModifiers?.lowercased()
-                    guard chars == "z" else { return false }
-
-                    let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-                    let isCommandZ = flags == [.command]
-                    let isControlZ = flags == [.control]
-
-                    if isCommandZ || isControlZ {
-                        if let responder = NSApp.keyWindow?.firstResponder,
-                           responder is NSTextView || responder is NSTextField
-                        {
-                            return false
-                        }
-                        tabManager.restoreLastTab()
-                        return true
-                    }
                     return false
                 }
                 NotificationCenter.default.addObserver(forName: .findInPage, object: nil, queue: .main) { note in

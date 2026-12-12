@@ -222,6 +222,7 @@ struct SpacesSettingsView: View {
                 modelContext.delete(history)
             }
             try modelContext.save()
+            TabManager.forgetClosedTabs(in: modelContext.container, spaceID: containerId)
             return true
         } catch {
             print("Failed to clear history for container \(container.id): \(error.localizedDescription)")
