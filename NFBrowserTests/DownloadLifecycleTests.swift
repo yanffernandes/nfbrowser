@@ -2,6 +2,7 @@ import Foundation
 @testable import NFBrowser
 import SwiftData
 import Testing
+@preconcurrency import WebKit
 
 @MainActor
 struct DownloadLifecycleTests {
@@ -182,6 +183,26 @@ struct DownloadLifecycleTests {
             #expect(retained == nil)
             #expect(!manager.hasInFlightDownloads)
         }
+    }
+
+    @Test func webKitFailureReleasesTheTransferWithoutAUserCancellation() async throws {
+        let manager = DownloadManager(modelContainer: store, modelContext: context)
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = .nonPersistent()
+        let view = WKWebView(frame: .zero, configuration: configuration)
+        let missing = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let download = await view.startDownload(using: URLRequest(url: missing))
+        let task = WebKitDownloadTask(download: download, originalURL: missing)
+        manager.handleDownload(task)
+        try #require(manager.hasInFlightDownloads)
+        for _ in 0 ..< 100 {
+            if !manager.hasInFlightDownloads { break }
+            try await Task.sleep(for: .milliseconds(30))
+        }
+        #expect(!manager.hasInFlightDownloads)
+        #expect(manager.activeDownloads.isEmpty)
+        #expect(manager.recentDownloads.allSatisfy { $0.status == .failed })
+        withExtendedLifetime(view) {}
     }
 
     @Test func failureBeforeDestinationDiscardsDelayedRequest() throws {
