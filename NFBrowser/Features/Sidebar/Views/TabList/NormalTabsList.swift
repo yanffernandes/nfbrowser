@@ -63,7 +63,7 @@ struct NormalTabsList: View {
                                     modelContext: tabManager.modelContext
                                 ),
                                 downloadManager: tabManager.downloadManager,
-                                isPrivate: false
+                                isPrivate: tabManager.isPrivateWindow
                             )
                             if let newTab {
                                 tabManager.moveTab(newTab, to: targetFolder)

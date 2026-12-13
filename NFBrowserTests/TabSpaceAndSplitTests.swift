@@ -223,7 +223,11 @@ struct TabSpaceAndSplitTests {
         manager.toggleSplitWithNextTab()
 
         let pane = try #require(manager.splitTab)
-        defer { pane.destroyWebView() }
+        defer {
+            pane.destroyWebView()
+            manager.activeTab?.destroyWebView()
+        }
+        #expect(manager.activeTab?.browserPage != nil)
         #expect(pane.id == secondary.id)
         #expect(manager.activeTab?.id == main.id)
         #expect(pane.historyManager === reopened.history)
