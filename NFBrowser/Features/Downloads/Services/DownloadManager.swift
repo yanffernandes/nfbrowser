@@ -1,221 +1,82 @@
+import AppKit
+import Combine
 import Foundation
 import SwiftData
-import SwiftUI
 
 @MainActor
-class DownloadManager: ObservableObject {
-    @Published var activeDownloads: [Download] = []
-    @Published var recentDownloads: [Download] = []
+final class DownloadManager: ObservableObject {
     @Published var isShowingDownloadsHistory = false
 
-    let modelContainer: ModelContainer
-    let modelContext: ModelContext
-    private var activeDownloadTasks: [UUID: BrowserDownloadTask] = [:]
-    var hasInFlightDownloads: Bool {
-        !activeDownloadTasks.isEmpty
-    }
-
-    private var taskDownloads: [UUID: Download] = [:]
-    private var taskDestinationURLs: [UUID: URL] = [:]
-    private var progressTimers: [UUID: Timer] = [:]
     weak var toastManager: ToastManager?
 
-    init(
-        modelContainer: ModelContainer,
-        modelContext: ModelContext
-    ) {
-        self.modelContainer = modelContainer
-        self.modelContext = modelContext
-        loadRecentDownloads()
+    private let profile: DownloadProfile
+    private var profileChanges: AnyCancellable?
+
+    var modelContext: ModelContext {
+        profile.modelContext
     }
 
-    private func loadRecentDownloads() {
-        let descriptor = FetchDescriptor<Download>(
-            sortBy: [SortDescriptor(\.createdAt, order: .reverse)]
-        )
+    var activeDownloads: [Download] {
+        profile.activeDownloads
+    }
 
-        do {
-            let downloads = try modelContext.fetch(descriptor)
-            self.recentDownloads = Array(downloads.prefix(50))
-            self.activeDownloads = downloads.filter { $0.status == .downloading }
-        } catch {
-            // Failed to load downloads
+    var recentDownloads: [Download] {
+        profile.recentDownloads
+    }
+
+    var hasInFlightDownloads: Bool {
+        profile.hasInFlightDownloads
+    }
+
+    var hasNonActiveDownloads: Bool {
+        profile.hasNonActiveDownloads
+    }
+
+    init(profile: DownloadProfile) {
+        self.profile = profile
+        profileChanges = profile.objectWillChange.sink { [weak self] in
+            self?.objectWillChange.send()
         }
     }
 
+    convenience init(modelContainer: ModelContainer, modelContext _: ModelContext) {
+        self.init(profile: DownloadProfile.shared(for: modelContainer))
+    }
+
+    func handleDownload(_ task: BrowserDownloadTask) {
+        profile.handleDownload(task, toastManager: toastManager)
+    }
+
     func startDownload(
-        from downloadTask: BrowserDownloadTask,
+        from task: BrowserDownloadTask,
         originalURL: URL,
         suggestedFilename: String,
         expectedSize: Int64 = 0
     ) -> Download {
-        let download = Download(
+        profile.startDownload(
+            from: task,
             originalURL: originalURL,
-            fileName: suggestedFilename,
-            fileSize: expectedSize
+            suggestedFilename: suggestedFilename,
+            expectedSize: expectedSize,
+            toastManager: toastManager
         )
-
-        download.status = .downloading
-        download.isActive = true
-
-        // Save to SwiftData
-        modelContext.insert(download)
-        do {
-            try modelContext.save()
-        } catch {
-            // Failed to save download
-        }
-
-        activeDownloadTasks[download.id] = downloadTask
-        activeDownloads.append(download)
-        refreshRecentDownloads()
-
-        // Ensure SwiftUI picks up the change when called from WKDownload callbacks
-        DispatchQueue.main.async {
-            self.objectWillChange.send()
-        }
-
-        toastManager?.show("Downloading \(suggestedFilename)", type: .info, icon: .system("arrow.down.circle"))
-
-        return download
-    }
-
-    func updateDownloadProgress(_ download: Download, downloadedBytes: Int64, totalBytes: Int64) {
-        download.updateProgress(downloadedBytes: downloadedBytes, totalBytes: totalBytes)
-
-        try? modelContext.save()
-
-        // Trigger UI updates
-        DispatchQueue.main.async {
-            self.objectWillChange.send()
-            download.objectWillChange.send()
-        }
-    }
-
-    func completeDownload(_ download: Download, destinationURL: URL) {
-        download.markCompleted(destinationURL: destinationURL)
-
-        try? modelContext.save()
-
-        activeDownloadTasks.removeValue(forKey: download.id)
-        activeDownloads.removeAll { $0.id == download.id }
-        refreshRecentDownloads()
-
-        toastManager?.show("Downloaded \(download.fileName)", icon: .system("checkmark.circle"))
-        NSSound(named: "Glass")?.play()
-    }
-
-    func failDownload(_ download: Download, error: String) {
-        download.markFailed(error: error)
-
-        try? modelContext.save()
-
-        activeDownloadTasks.removeValue(forKey: download.id)
-        activeDownloads.removeAll { $0.id == download.id }
-        refreshRecentDownloads()
-
-        toastManager?.show("Download failed \(download.fileName)", type: .error)
     }
 
     func cancelDownload(_ download: Download) {
-        let fileName = download.fileName
-        if let downloadTask = activeDownloadTasks[download.id] {
-            downloadTask.cancel()
-            cleanupTask(downloadTask.id)
-        }
-
-        download.markCancelled()
-
-        try? modelContext.save()
-
-        activeDownloadTasks.removeValue(forKey: download.id)
-        activeDownloads.removeAll { $0.id == download.id }
-        refreshRecentDownloads()
-
-        toastManager?.show("Download cancelled \(fileName)", type: .info, icon: .system("xmark.circle"))
-    }
-
-    func handleDownload(_ task: BrowserDownloadTask) {
-        task.onDestinationRequest = { [weak self] response, suggestedFilename, completion in
-            guard let self else {
-                completion(nil)
-                return
-            }
-
-            let downloadsDir = self.getDownloadsDirectory()
-            let destinationURL = downloadsDir.appendingPathComponent(suggestedFilename)
-            let finalURL = self.createUniqueFilename(for: destinationURL)
-            let expectedSize = response.expectedContentLength
-            let download = self.startDownload(
-                from: task,
-                originalURL: task.originalURL,
-                suggestedFilename: suggestedFilename,
-                expectedSize: expectedSize
-            )
-
-            self.taskDownloads[task.id] = download
-            self.taskDestinationURLs[task.id] = finalURL
-            self.startProgressTimer(for: task, download: download, expectedSize: expectedSize)
-            completion(finalURL)
-        }
-
-        task.onRedirect = { [weak self] newURL in
-            guard let self, let download = self.taskDownloads[task.id] else { return }
-            download.originalURL = newURL
-            download.originalURLString = newURL.absoluteString
-            try? self.modelContext.save()
-        }
-
-        task.onFinish = { [weak self] in
-            guard let self,
-                  let download = self.taskDownloads[task.id],
-                  let destinationURL = self.taskDestinationURLs[task.id]
-            else {
-                return
-            }
-
-            self.completeDownload(download, destinationURL: destinationURL)
-            self.cleanupTask(task.id)
-        }
-
-        task.onFail = { [weak self] error in
-            guard let self, let download = self.taskDownloads[task.id] else { return }
-            self.failDownload(download, error: error.localizedDescription)
-            self.cleanupTask(task.id)
-        }
+        profile.cancelDownload(download, toastManager: toastManager)
     }
 
     func clearCompletedDownloads() {
-        let completedDownloads = recentDownloads.filter { $0.status == .completed }
-        for download in completedDownloads {
-            modelContext.delete(download)
-        }
-
-        try? modelContext.save()
-        refreshRecentDownloads()
+        profile.clearDownloads { $0.status == .completed }
     }
 
     func clearNonActiveDownloads() {
-        let nonActive = recentDownloads.filter {
-            $0.status == .completed || $0.status == .failed || $0.status == .cancelled
-        }
-        for download in nonActive {
-            modelContext.delete(download)
-        }
-
-        try? modelContext.save()
-        refreshRecentDownloads()
+        profile.clearDownloads { $0.status != .downloading }
     }
 
     func deleteDownload(_ download: Download) {
-        // If it's an active download, cancel it first
-        if download.status == .downloading {
-            cancelDownload(download)
-        }
-
-        modelContext.delete(download)
-        try? modelContext.save()
-        refreshRecentDownloads()
+        cancelDownload(download)
+        profile.deleteDownload(download)
     }
 
     func openDownloadInFinder(_ download: Download) {
@@ -246,55 +107,266 @@ class DownloadManager: ObservableObject {
     }
 
     func refreshRecentDownloads() {
-        loadRecentDownloads()
+        profile.refreshRecentDownloads()
+    }
+}
+
+@MainActor
+final class DownloadProfile: ObservableObject {
+    private static let profiles = NSMapTable<ModelContainer, DownloadProfile>(
+        keyOptions: [.weakMemory, .objectPointerPersonality],
+        valueOptions: .weakMemory
+    )
+
+    static func shared(for modelContainer: ModelContainer) -> DownloadProfile {
+        if let existing = profiles.object(forKey: modelContainer) {
+            return existing
+        }
+
+        let profile = DownloadProfile(modelContext: ModelContext(modelContainer))
+        profiles.setObject(profile, forKey: modelContainer)
+        return profile
     }
 
-    /// Helper to get default downloads directory
-    func getDownloadsDirectory() -> URL {
-        return FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask)
-            .first ?? URL(fileURLWithPath: NSHomeDirectory())
+    private final class Transfer {
+        let task: BrowserDownloadTask
+        weak var toastManager: ToastManager?
+        var record: Download?
+        var destination: URL?
+        var progressTimer: Timer?
+
+        init(task: BrowserDownloadTask, toastManager: ToastManager?) {
+            self.task = task
+            self.toastManager = toastManager
+        }
+
+        deinit {
+            progressTimer?.invalidate()
+        }
     }
 
-    /// Helper to create unique filename if file already exists
-    func createUniqueFilename(for url: URL) -> URL {
-        var finalURL = url
+    let modelContext: ModelContext
+    @Published private(set) var recentDownloads: [Download] = []
+    private(set) var hasNonActiveDownloads = false
+    private var transfers: [UUID: Transfer] = [:]
+
+    var activeDownloads: [Download] {
+        transfers.values.compactMap(\.record).sorted { $0.createdAt > $1.createdAt }
+    }
+
+    var hasInFlightDownloads: Bool {
+        !transfers.isEmpty
+    }
+
+    private init(modelContext: ModelContext) {
+        self.modelContext = modelContext
+        if let downloads = try? modelContext.fetch(FetchDescriptor<Download>()) {
+            let interrupted = downloads.filter { $0.status == .downloading || $0.status == .pending }
+            for download in interrupted {
+                download.markFailed(error: "The download was interrupted.")
+            }
+            if !interrupted.isEmpty {
+                try? modelContext.save()
+            }
+        }
+        refreshRecentDownloads()
+    }
+
+    func handleDownload(_ task: BrowserDownloadTask, toastManager: ToastManager?) {
+        guard transfers[task.id] == nil else { return }
+        track(task, toastManager: toastManager)
+    }
+
+    func startDownload(
+        from task: BrowserDownloadTask,
+        originalURL: URL,
+        suggestedFilename: String,
+        expectedSize: Int64,
+        toastManager: ToastManager?
+    ) -> Download {
+        let transfer = transfers[task.id] ?? track(task, toastManager: toastManager)
+        return transfer.record ?? makeRecord(
+            for: transfer,
+            originalURL: originalURL,
+            suggestedFilename: suggestedFilename,
+            expectedSize: expectedSize
+        )
+    }
+
+    private func makeRecord(
+        for transfer: Transfer,
+        originalURL: URL,
+        suggestedFilename: String,
+        expectedSize: Int64
+    ) -> Download {
+        let record = Download(
+            originalURL: originalURL,
+            fileName: suggestedFilename,
+            fileSize: expectedSize
+        )
+        record.status = .downloading
+        record.isActive = true
+        transfer.record = record
+        modelContext.insert(record)
+        try? modelContext.save()
+        refreshRecentDownloads()
+
+        let taskID = transfer.task.id
+        transfer.progressTimer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.updateProgress(of: taskID, expectedSize: expectedSize)
+            }
+        }
+        transfer.toastManager?.show("Downloading \(suggestedFilename)", type: .info, icon: .system("arrow.down.circle"))
+        return record
+    }
+
+    @discardableResult
+    private func track(_ task: BrowserDownloadTask, toastManager: ToastManager?) -> Transfer {
+        let taskID = task.id
+        let transfer = Transfer(task: task, toastManager: toastManager)
+        transfers[taskID] = transfer
+
+        task.onDestinationRequest = { [weak self] response, suggestedFilename, completion in
+            guard let self, let transfer = self.transfers[taskID] else {
+                completion(nil)
+                return
+            }
+            if let destination = transfer.destination {
+                completion(destination)
+                return
+            }
+
+            let destination = self.uniqueDestination(for: suggestedFilename)
+            transfer.destination = destination
+            if transfer.record == nil {
+                _ = self.makeRecord(
+                    for: transfer,
+                    originalURL: transfer.task.originalURL,
+                    suggestedFilename: suggestedFilename,
+                    expectedSize: response.expectedContentLength
+                )
+            }
+            completion(destination)
+        }
+        task.onRedirect = { [weak self] newURL in
+            guard let self, let record = self.transfers[taskID]?.record else { return }
+            record.originalURL = newURL
+            record.originalURLString = newURL.absoluteString
+            try? self.modelContext.save()
+        }
+        task.onFinish = { [weak self] in
+            guard let self, let transfer = self.detachTransfer(taskID), let record = transfer.record else { return }
+            if let destination = transfer.destination {
+                record.markCompleted(destinationURL: destination)
+                transfer.toastManager?.show("Downloaded \(record.fileName)", icon: .system("checkmark.circle"))
+                NSSound(named: "Glass")?.play()
+            } else {
+                record.markFailed(error: "The download finished without a destination.")
+                transfer.toastManager?.show("Download failed \(record.fileName)", type: .error)
+            }
+            self.saveAndRefresh()
+        }
+        task.onFail = { [weak self] error in
+            guard let self, let transfer = self.detachTransfer(taskID), let record = transfer.record else { return }
+            record.markFailed(error: error.localizedDescription)
+            transfer.toastManager?.show("Download failed \(record.fileName)", type: .error)
+            self.saveAndRefresh()
+        }
+
+        return transfer
+    }
+
+    func cancelDownload(_ download: Download, toastManager: ToastManager?) {
+        guard let taskID = transfers.first(where: { $0.value.record?.id == download.id })?.key,
+              let transfer = detachTransfer(taskID), let record = transfer.record
+        else { return }
+
+        record.markCancelled()
+        transfer.task.cancel()
+        saveAndRefresh()
+        (toastManager ?? transfer.toastManager)?.show(
+            "Download cancelled \(record.fileName)",
+            type: .info,
+            icon: .system("xmark.circle")
+        )
+    }
+
+    func clearDownloads(where matches: (Download) -> Bool) {
+        guard let downloads = try? modelContext.fetch(FetchDescriptor<Download>()) else { return }
+        let activeIDs = Set(activeDownloads.map(\.id))
+        for download in downloads where !activeIDs.contains(download.id) && matches(download) {
+            modelContext.delete(download)
+        }
+        saveAndRefresh()
+    }
+
+    func deleteDownload(_ download: Download) {
+        guard download.modelContext === modelContext else { return }
+        modelContext.delete(download)
+        saveAndRefresh()
+    }
+
+    func refreshRecentDownloads() {
+        let limit = 50
+        var descriptor = FetchDescriptor<Download>(sortBy: [SortDescriptor(\.createdAt, order: .reverse)])
+        descriptor.fetchLimit = limit
+        guard let downloads = try? modelContext.fetch(descriptor) else { return }
+
+        hasNonActiveDownloads = downloads.contains { $0.status != .downloading }
+        if !hasNonActiveDownloads, downloads.count == limit,
+           let count = try? modelContext.fetchCount(FetchDescriptor<Download>())
+        {
+            hasNonActiveDownloads = count > activeDownloads.count
+        }
+        recentDownloads = downloads
+    }
+
+    private func saveAndRefresh() {
+        try? modelContext.save()
+        refreshRecentDownloads()
+    }
+
+    private func updateProgress(of taskID: UUID, expectedSize: Int64) {
+        guard let transfer = transfers[taskID], let record = transfer.record else { return }
+        let progress = transfer.task.progress
+        let downloadedBytes = progress.completedUnitCount
+        let totalBytes = progress.totalUnitCount > 0 ? progress.totalUnitCount : expectedSize
+        guard record.downloadedBytes != downloadedBytes || record.fileSize != totalBytes else { return }
+
+        record.updateProgress(downloadedBytes: downloadedBytes, totalBytes: totalBytes)
+        try? modelContext.save()
+        DispatchQueue.main.async { [weak self] in
+            self?.objectWillChange.send()
+        }
+    }
+
+    private func detachTransfer(_ taskID: UUID) -> Transfer? {
+        guard let transfer = transfers.removeValue(forKey: taskID) else { return nil }
+        transfer.progressTimer?.invalidate()
+        transfer.task.onDestinationRequest = nil
+        transfer.task.onRedirect = nil
+        transfer.task.onFinish = nil
+        transfer.task.onFail = nil
+        return transfer
+    }
+
+    private func uniqueDestination(for filename: String) -> URL {
+        let directory = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
+            ?? URL(fileURLWithPath: NSHomeDirectory())
+        let url = directory.appendingPathComponent(filename)
+        let reserved = Set(transfers.values.compactMap(\.destination))
+        var candidate = url
         var counter = 1
 
-        while FileManager.default.fileExists(atPath: finalURL.path) {
-            let filename = url.deletingPathExtension().lastPathComponent
+        while reserved.contains(candidate) || FileManager.default.fileExists(atPath: candidate.path) {
+            let basename = url.deletingPathExtension().lastPathComponent
             let ext = url.pathExtension
-            let directory = url.deletingLastPathComponent()
-
-            let newFilename = ext.isEmpty ? "\(filename) (\(counter))" : "\(filename) (\(counter)).\(ext)"
-            finalURL = directory.appendingPathComponent(newFilename)
+            let next = ext.isEmpty ? "\(basename) (\(counter))" : "\(basename) (\(counter)).\(ext)"
+            candidate = directory.appendingPathComponent(next)
             counter += 1
         }
 
-        return finalURL
-    }
-
-    private func startProgressTimer(for task: BrowserDownloadTask, download: Download, expectedSize: Int64) {
-        let taskID = task.id
-        progressTimers[taskID]?.invalidate()
-        progressTimers[taskID] = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
-            guard let self else { return }
-            let completedBytes = task.progress.completedUnitCount
-            let totalBytes = task.progress.totalUnitCount > 0 ? task.progress.totalUnitCount : expectedSize
-            Task { @MainActor in
-                guard let download = self.taskDownloads[taskID] else { return }
-                self.updateDownloadProgress(
-                    download,
-                    downloadedBytes: completedBytes,
-                    totalBytes: totalBytes
-                )
-            }
-        }
-    }
-
-    private func cleanupTask(_ taskID: UUID) {
-        progressTimers[taskID]?.invalidate()
-        progressTimers.removeValue(forKey: taskID)
-        taskDownloads.removeValue(forKey: taskID)
-        taskDestinationURLs.removeValue(forKey: taskID)
+        return candidate
     }
 }

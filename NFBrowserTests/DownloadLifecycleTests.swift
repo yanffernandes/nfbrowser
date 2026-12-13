@@ -196,7 +196,9 @@ struct DownloadLifecycleTests {
         manager.handleDownload(task)
         try #require(manager.hasInFlightDownloads)
         for _ in 0 ..< 100 {
-            if !manager.hasInFlightDownloads { break }
+            if !manager.hasInFlightDownloads {
+                break
+            }
             try await Task.sleep(for: .milliseconds(30))
         }
         #expect(!manager.hasInFlightDownloads)
