@@ -45,6 +45,8 @@ For updater changes, run [the signed update checks](SECURITY.md#test-the-updater
 
 `./scripts/test.sh` sets `TEST_RUNNER_CFFIXED_USER_HOME` to a new temporary directory and removes it on exit. It runs `NFBrowserTests`, including the space-switching regression tests. It leaves `/Applications/NFBrowser.app` alone. To test with a fresh build cache, set `NFBROWSER_DERIVED_DATA` to an empty directory. Use `NFBROWSER_JOBS=2` on a memory-constrained Mac.
 
+The extension tests extract a local CRX fixture by default. To also download and check a live extension from the Chrome Web Store, run `TEST_RUNNER_NFBROWSER_LIVE_WEB_STORE=1 ./scripts/test.sh`.
+
 New files belong in the appropriate directory under `NFBrowser/` or `NFBrowserTests/`. The generated Xcode project is ignored. The tracked `Package.resolved` supplies the dependency graph. When updating a package, review the regenerated pins in `NFBrowser.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved` and copy the reviewed file to the repository root before running the generation script again.
 
 ### If the build stops
