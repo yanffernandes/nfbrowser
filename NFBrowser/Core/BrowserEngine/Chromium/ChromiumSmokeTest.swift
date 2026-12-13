@@ -73,6 +73,9 @@
                 checks.merge(pageCheck.checks) { $1 }
             }
             recordResourceUsage()
+            if let stack = window?.contentView as? NSStackView {
+                checks["shutdown_preserves_tabs"] = await ChromiumPageSmokeCheck().checkShutdown(in: stack)
+            }
             finish(failure: nil)
         }
 

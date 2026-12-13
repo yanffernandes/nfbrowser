@@ -423,9 +423,10 @@ std::string SanitizedProfileComponent(NSString *identifier) {
 }
 
 - (void)shutdown {
-    if (!_isRunning) {
+    if (!_isRunning || _isShuttingDown) {
         return;
     }
+    _isShuttingDown = YES;
     [_pump stop];
     for (auto &entry : _browsers) {
         entry.second->GetHost()->CloseBrowser(true);
@@ -447,6 +448,7 @@ std::string SanitizedProfileComponent(NSString *identifier) {
     CefShutdown();
     _isRunning = NO;
     _contextReady = NO;
+    _isShuttingDown = NO;
 }
 
 - (CefRefPtr<CefRequestContext>)requestContextForProfile:(NSString *)identifier persistent:(BOOL)persistent {

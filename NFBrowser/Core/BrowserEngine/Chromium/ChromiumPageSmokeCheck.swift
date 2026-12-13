@@ -9,6 +9,7 @@
         private var messages: [BrowserScriptMessage] = []
         private var alerts: [String] = []
         private var failures: [NSError] = []
+        private var didClosePage = false
 
         @MainActor
         func run(hostedIn stack: NSStackView) async -> (report: [String: Any], checks: [String: Bool]) {
@@ -31,6 +32,22 @@
             report["media_capture"] = media.report
             checks.merge(media.checks) { $1 }
             return (report, checks)
+        }
+
+        /// Run last in the smoke process. Quitting must release the renderer
+        /// without asking the tab manager to delete the open tab.
+        @MainActor
+        func checkShutdown(in stack: NSStackView) async -> Bool {
+            let profile = BrowserEngineProfile(engineKind: .chromium, identifier: UUID(), isPrivate: true)
+            let page = makeProbePage(.init(), profile: profile, filterLists: [], watcher: self, in: stack)
+            guard let view = page.contentView as? NFChromiumBrowserView,
+                  await waitUntil(timeout: 10, { view.hasBrowser && !view.isLoading })
+            else { return false }
+
+            withExtendedLifetime(page) {
+                NFChromiumRuntime.shared.shutdown()
+            }
+            return !view.hasBrowser && !didClosePage
         }
 
         /// Navigation events, the script bridge and JS dialogs on one page.
@@ -304,6 +321,10 @@
         }
 
         // MARK: - BrowserPageDelegate
+
+        func browserPageDidClose(_ page: BrowserPage) {
+            didClosePage = true
+        }
 
         func browserPage(_ page: BrowserPage, didUpdateNavigation event: BrowserNavigationEvent) {
             phases.append(event.phase)

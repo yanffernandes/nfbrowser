@@ -1,9 +1,31 @@
-import Foundation
+import AppKit
 @testable import NFBrowser
 import Testing
 @preconcurrency import WebKit
 
 struct BrowserEngineAbstractionTests {
+    @Test @MainActor func scrollbarsOverlayContentByDefault() {
+        let defaults = UserDefaults.standard
+        let fallback = defaults.volatileDomain(forName: UserDefaults.registrationDomain)
+        #expect(fallback["AppleShowScrollBars"] as? String == "WhenScrolling")
+
+        // A user who explicitly chose permanent bars must still get a track.
+        let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 480, height: 320))
+        scroll.hasVerticalScroller = true
+        scroll.documentView = NSView(frame: NSRect(x: 0, y: 0, width: 320, height: 1200))
+        scroll.tile()
+        switch defaults.string(forKey: "AppleShowScrollBars") {
+        case "WhenScrolling":
+            #expect(scroll.scrollerStyle == .overlay)
+            #expect(scroll.contentSize.width == scroll.bounds.width)
+        case "Always":
+            #expect(scroll.scrollerStyle == .legacy)
+            #expect(scroll.contentSize.width < scroll.bounds.width)
+        default:
+            #expect(scroll.scrollerStyle == NSScroller.preferredScrollerStyle)
+        }
+    }
+
     @Test func profilesAreCachedPerEngineKind() {
         let spaceID = UUID()
         let engine = BrowserEngine.shared
