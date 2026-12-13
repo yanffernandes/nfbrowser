@@ -156,6 +156,37 @@ struct TabSpaceAndSplitTests {
         #expect(storage.identifier == target.id)
     }
 
+    @Test func openingSplitViewBeforeSelectingATabLoadsBothPages() throws {
+        let window = try window(isPrivate: true)
+        let manager = window.manager
+        let main = try window.openTab(focused: false)
+        let secondary = try window.openTab(focused: false)
+        defer {
+            main.destroyWebView()
+            secondary.destroyWebView()
+        }
+        try #require(manager.activeTab == nil)
+        manager.openSplitTab(secondary)
+
+        #expect(manager.activeTab?.id == main.id)
+        #expect(manager.splitTab?.id == secondary.id)
+        #expect(main.browserPage != nil)
+        #expect(secondary.browserPage != nil)
+    }
+
+    @Test func aSingleColdTabCannotBecomeAnInvisibleSecondaryPane() throws {
+        let window = try window(isPrivate: true)
+        let manager = window.manager
+        let tab = try window.openTab(focused: false)
+        defer { tab.destroyWebView() }
+
+        manager.openSplitTab(tab)
+
+        #expect(manager.activeTab?.id == tab.id)
+        #expect(manager.splitTab == nil)
+        #expect(tab.browserPage != nil)
+    }
+
     @Test func aColdSecondaryTabLoadsPrivatelyWithoutChangingTheSelection() throws {
         let window = try window(isPrivate: true)
         let manager = window.manager
