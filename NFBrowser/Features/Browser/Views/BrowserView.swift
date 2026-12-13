@@ -116,7 +116,9 @@ struct BrowserView: View {
         .onReceive(NotificationCenter.default.publisher(for: .toggleSidebarPosition)) { _ in
             sidebarManager.toggleSidebarPosition()
         }
-        .onReceive(NotificationCenter.default.publisher(for: .toggleHistory)) { _ in
+        .onReceive(NotificationCenter.default.publisher(for: .toggleHistory)) { notification in
+            guard let targetWindow = notification.object as? NSWindow,
+                  targetWindow === window else { return }
             appState.showHistory.toggle()
         }
         .onReceive(NotificationCenter.default.publisher(for: .toggleAgentTerminal)) { notification in

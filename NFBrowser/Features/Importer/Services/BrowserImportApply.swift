@@ -16,9 +16,7 @@ extension BrowserImportCoordinator {
         summary.homeSpace = home.name
 
         if choice.contains(.bookmarks), !batch.bookmarks.isEmpty {
-            let space = bookmarkSpace(named: sourceName, in: modelContext)
-            summary.bookmarkSpace = space.name
-            summary.bookmarks = addBookmarks(batch.bookmarks, from: sourceName, to: space, context: modelContext)
+            importBookmarks(batch.bookmarks, context: modelContext, summary: &summary)
         }
         if choice.contains(.history), !batch.history.isEmpty {
             do {
@@ -74,13 +72,31 @@ extension BrowserImportCoordinator {
         return space
     }
 
+    private static func importBookmarks(
+        _ bookmarks: [BrowserImportBatch.Bookmark],
+        context: ModelContext,
+        summary: inout Summary
+    ) {
+        let space = bookmarkSpace(named: summary.source, in: context)
+        summary.bookmarkSpace = space.name
+        do {
+            let added = try addBookmarks(bookmarks, from: summary.source, to: space, context: context)
+            try context.save()
+            summary.bookmarks = added
+        } catch {
+            summary.problems.append(.init(message: "Could not save bookmarks.", fix: .retry))
+        }
+    }
+
     private static func addBookmarks(
         _ bookmarks: [BrowserImportBatch.Bookmark],
         from source: String,
         to space: TabContainer,
         context: ModelContext
-    ) -> Int {
-        var known = Set(space.tabs.map(\.id))
+    ) throws -> Int {
+        var descriptor = FetchDescriptor<Tab>()
+        descriptor.propertiesToFetch = [\.id]
+        var known = try Set(context.fetch(descriptor).map(\.id))
         var folders = Dictionary(space.folders.map { ($0.name, $0) }, uniquingKeysWith: { first, _ in first })
         var added = 0
         var order = (space.tabs.map(\.order).max() ?? 0) + 1

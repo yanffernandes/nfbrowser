@@ -78,7 +78,7 @@ struct TabNavigationTests {
         #expect(manager.search("originalpath").isEmpty)
     }
 
-    @Test func openingALegacyProfileRepairsStaleURLsWithoutLoadingTabs() throws {
+    @Test func searchRepairsLegacyURLsWithoutLoadingTabs() throws {
         let location = URL(fileURLWithPath: "/currentlocation")
         let previous = URL(fileURLWithPath: "/previouslocation")
         let space = try #require(manager.activeContainer)
