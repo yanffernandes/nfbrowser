@@ -191,6 +191,7 @@ class TabManager: ObservableObject {
         let oldFolder = tab.folder
         tab.folder = nil
         tab.container = toContainer
+        tab.updateURL(tab.url)
         do {
             try modelContext.save()
         } catch {
