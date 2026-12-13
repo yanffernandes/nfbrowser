@@ -104,6 +104,28 @@ struct TabNavigationTests {
         #expect(matches.first?.browserPage == nil)
     }
 
+    @Test func movingALegacyPinIntoASearchedSpaceUpdatesItsAddress() throws {
+        let source = try #require(manager.activeContainer)
+        let destination = manager.createContainer(name: "Read later")
+        let current = URL(fileURLWithPath: "/chaptertwo")
+        let original = URL(fileURLWithPath: "/chapterone")
+        let tab = Tab(url: current, title: "Story", container: source, type: .pinned, order: 0)
+        tab.savedURL = original
+        tab.setValue(forKey: \.urlString, to: original.absoluteString)
+        context.insert(tab)
+        try context.save()
+        #expect(manager.search("chaptertwo").isEmpty)
+
+        manager.activateContainer(source)
+        manager.moveTabToContainer(tab, toContainer: destination)
+        manager.activateContainer(destination)
+
+        #expect(manager.search("chaptertwo").map(\.id) == [tab.id])
+        #expect(manager.search("chapterone").isEmpty)
+        #expect(tab.savedURL == original)
+        #expect(tab.browserPage == nil)
+    }
+
     @Test func historyKeepsTheLocationAndSpaceAtVisitTime() async throws {
         let space = try #require(manager.activeContainer)
         let next = manager.createContainer(name: "Other")
