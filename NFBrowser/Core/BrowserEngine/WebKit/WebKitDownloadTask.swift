@@ -44,7 +44,7 @@ final class WebKitDownloadTask: BrowserDownloadTask, WKDownloadDelegate {
         onFinish?()
     }
 
-    func download(_ download: WKDownload, didFailWithError error: Error) {
+    func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) {
         onFail?(error)
     }
 }

@@ -165,11 +165,12 @@ struct ContainerView: View {
         _ tab: Tab,
         _ newContainer: TabContainer
     ) {
-        tabManager
-            .moveTabToContainer(
-                tab,
-                toContainer: newContainer
-            )
+        guard tab.container.id != newContainer.id else { return }
+        tabManager.moveTabToContainer(tab, toContainer: newContainer)
+        guard tab.container.id == newContainer.id else {
+            toastManager.show("Couldn’t move the tab to \(newContainer.name).", type: .error)
+            return
+        }
         toastManager.show(
             "Moved to \(newContainer.name)",
             icon: .system("arrow.right.arrow.left")

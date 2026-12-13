@@ -19,8 +19,8 @@ struct URLUpdate: Codable {
 @Model
 class Tab: ObservableObject, Identifiable {
     var id: UUID
-    var url: URL
-    var urlString: String
+    private(set) var url: URL
+    private(set) var urlString: String
     var savedURL: URL?
     var title: String
     var customTitle: String?
@@ -109,6 +109,16 @@ class Tab: ObservableObject, Identifiable {
         self.folder = folder
     }
 
+    func updateURL(_ url: URL) {
+        if self.url != url {
+            self.url = url
+        }
+        let address = url.absoluteString
+        if urlString != address {
+            urlString = address
+        }
+    }
+
     func syncBackgroundColorFromHex() {
         backgroundColor = Color(hex: backgroundColorHex)
     }
@@ -177,16 +187,15 @@ class Tab: ObservableObject, Identifiable {
     }
 
     func updateHistory() {
-        if let historyManager = self.historyManager {
-            Task { @MainActor in
-                historyManager.record(
-                    title: self.title,
-                    url: self.url,
-                    faviconURL: self.favicon,
-                    faviconLocalFile: self.faviconLocalFile,
-                    container: self.container
-                )
-            }
+        guard let historyManager else { return }
+        Task { @MainActor [title, url, favicon, faviconLocalFile, container] in
+            historyManager.record(
+                title: title,
+                url: url,
+                faviconURL: favicon,
+                faviconLocalFile: faviconLocalFile,
+                container: container
+            )
         }
     }
 

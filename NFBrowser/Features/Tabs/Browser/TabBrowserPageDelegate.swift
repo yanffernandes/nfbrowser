@@ -114,7 +114,7 @@ final class TabBrowserPageDelegate: BrowserPageDelegate {
             tab.isLoading = event.isLoading
             tab.loadingProgress = event.progress
             if let url = event.url {
-                tab.url = url
+                tab.updateURL(url)
             }
 
         case .committed:
@@ -138,7 +138,7 @@ final class TabBrowserPageDelegate: BrowserPageDelegate {
                 }
             }
             if let url = event.url {
-                tab.url = url
+                tab.updateURL(url)
                 let hasLocalFile = tab.faviconLocalFile.map { FileManager.default.fileExists(atPath: $0.path) } ?? false
                 if tab.favicon == nil || !hasLocalFile {
                     tab.setFavicon()
@@ -352,13 +352,15 @@ final class TabBrowserPageDelegate: BrowserPageDelegate {
         if titleChanged {
             tab.title = update.title
         }
+        if urlChanged {
+            tab.updateURL(newURL)
+        }
         if let faviconStr = update.favicon, !faviconStr.isEmpty, let favURL = URL(string: faviconStr) {
             if tab.favicon != favURL {
                 tab.favicon = favURL
                 tab.setFavicon(withURL: favURL)
             }
         } else if urlChanged {
-            tab.url = newURL
             tab.setFavicon()
         }
         if titleChanged || urlChanged {

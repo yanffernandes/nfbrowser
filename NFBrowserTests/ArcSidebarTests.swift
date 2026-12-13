@@ -60,10 +60,10 @@ struct ArcSidebarTests {
         #expect(try context.fetchCount(FetchDescriptor<TabContainer>()) == 2)
         #expect(try context.fetchCount(FetchDescriptor<Folder>()) == 2)
 
-        pin.url = url.appendingPathComponent("current")
+        pin.updateURL(url.appendingPathComponent("current"))
         #expect(pin.restorationURL == pin.url)
         #expect(pin.savedURL == url)
-        pin.url = try #require(URL(string: "about:blank"))
+        try pin.updateURL(#require(URL(string: "about:blank")))
         #expect(pin.restorationURL == url)
     }
 

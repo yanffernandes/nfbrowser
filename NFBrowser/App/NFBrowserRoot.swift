@@ -21,8 +21,8 @@ struct NFBrowserRoot: View {
     }
 
     var body: some View {
-        if let container = profile.container {
-            BrowserSessionView(container: container, isPrivate: isPrivate)
+        if let container = profile.container, let downloads = profile.downloads {
+            BrowserSessionView(container: container, downloads: downloads, isPrivate: isPrivate)
         } else {
             ContentUnavailableView {
                 Label("Couldn’t open this browser profile", systemImage: "externaldrive.badge.exclamationmark")
@@ -49,6 +49,7 @@ final class BrowserProfile: ObservableObject {
     }
 
     @Published private(set) var container: ModelContainer?
+    private(set) var downloads: DownloadProfile?
     private let load: () throws -> ModelContainer
 
     init(load: @escaping () throws -> ModelContainer) {
@@ -57,8 +58,9 @@ final class BrowserProfile: ObservableObject {
     }
 
     func open() {
-        guard container == nil else { return }
-        container = try? load()
+        guard container == nil, let opened = try? load() else { return }
+        downloads = DownloadProfile.shared(for: opened)
+        container = opened
     }
 }
 
@@ -81,15 +83,13 @@ private struct BrowserSessionView: View {
 
     let tabContext: ModelContext
     let historyContext: ModelContext
-    let downloadContext: ModelContext
     @State private var window: NSWindow?
 
-    init(container: ModelContainer, isPrivate: Bool) {
+    init(container: ModelContainer, downloads: DownloadProfile, isPrivate: Bool) {
         _privacyMode = StateObject(wrappedValue: PrivacyMode(isPrivate: isPrivate))
 
         let modelContext = ModelContext(container)
         self.tabContext = modelContext
-        self.downloadContext = modelContext
         self.historyContext = modelContext
         let historyManagerObj = StateObject(
             wrappedValue: HistoryManager(
@@ -111,12 +111,7 @@ private struct BrowserSessionView: View {
             )
         )
 
-        _downloadManager = StateObject(
-            wrappedValue: DownloadManager(
-                modelContainer: container,
-                modelContext: modelContext
-            )
-        )
+        _downloadManager = StateObject(wrappedValue: DownloadManager(profile: downloads))
     }
 
     var body: some View {
@@ -155,7 +150,6 @@ private struct BrowserSessionView: View {
             .dialogs(manager: dialogManager)
             .modelContext(tabContext)
             .modelContext(historyContext)
-            .modelContext(downloadContext)
             .overlay {
                 if !privacyMode.isPrivate, welcomeGate.isPresented {
                     WelcomeView(

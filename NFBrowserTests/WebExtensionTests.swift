@@ -82,7 +82,33 @@ struct WebExtensionTests {
         #expect(item?.extensionDescription == "A test WebExtension for NFBrowser")
     }
 
-    @Test func liveChromeWebStoreDownloadAndExtraction() async throws {
+    @Test @MainActor func extractsLocalCRXWithHeaderAndManifest() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let source = root.appendingPathComponent("source")
+        let archive = root.appendingPathComponent("example.zip")
+        let destination = root.appendingPathComponent("extracted")
+        try FileManager.default.createDirectory(at: source, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let manifest = #"{"manifest_version":3,"name":"Local Example","version":"1.2.3"}"#
+        try Data(manifest.utf8).write(to: source.appendingPathComponent("manifest.json"))
+        let zip = Process()
+        zip.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
+        zip.arguments = ["-c", "-k", "--norsrc", source.path, archive.path]
+        try zip.run()
+        zip.waitUntilExit()
+        try #require(zip.terminationStatus == 0)
+
+        let crx3Header = Data("Cr24".utf8) + Data([3, 0, 0, 0, 2, 0, 0, 0, 0x12, 0])
+        let data = try crx3Header + Data(contentsOf: archive)
+        try CRXExtractor.extract(crxData: data, to: destination)
+        let webExtension = try await WKWebExtension(resourceBaseURL: destination)
+        #expect(webExtension.displayName == "Local Example")
+        #expect(webExtension.displayVersion == "1.2.3")
+    }
+
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["NFBROWSER_LIVE_WEB_STORE"] == "1"))
+    @MainActor func liveChromeWebStoreDownloadAndExtraction() async throws {
         // Download a small, popular open-source extension (Cookie-Editor: hlkenndednhfkekhgcdicdfddnkalmdm)
         let extId = "hlkenndednhfkekhgcdicdfddnkalmdm"
         let service = ChromeWebStoreService.shared
