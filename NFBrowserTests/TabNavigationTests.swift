@@ -66,7 +66,8 @@ struct TabNavigationTests {
             title: "Settings",
             favicon: withFavicon ? icon.absoluteString : nil
         )
-        let json = try String(decoding: JSONEncoder().encode(payload), as: UTF8.self)
+        let data = try JSONEncoder().encode(payload)
+        let json = try #require(String(data: data, encoding: .utf8))
         delegate.browserPage(page, didReceiveScriptMessage: BrowserScriptMessage(name: "listener", body: json))
         try context.save()
 
@@ -75,6 +76,32 @@ struct TabNavigationTests {
         #expect(tab.savedURL == original)
         #expect(manager.search("settingspage").contains { $0.id == tab.id })
         #expect(manager.search("originalpath").isEmpty)
+    }
+
+    @Test func openingALegacyProfileRepairsStaleURLsWithoutLoadingTabs() throws {
+        let location = URL(fileURLWithPath: "/currentlocation")
+        let previous = URL(fileURLWithPath: "/previouslocation")
+        let space = try #require(manager.activeContainer)
+        let tab = Tab(url: location, title: "Archived", container: space, type: .pinned, order: 0)
+        tab.savedURL = previous
+        tab.setValue(forKey: \.urlString, to: previous.absoluteString)
+        context.insert(tab)
+        try context.save()
+        let before = try #require(ModelContext(store).fetch(FetchDescriptor<Tab>()).first)
+        try #require(before.url == location && before.urlString == previous.absoluteString)
+
+        let profile = BrowserProfile { store }
+        let reopened = try #require(profile.container)
+        let current = TabManager(
+            modelContainer: reopened, modelContext: ModelContext(reopened), mediaController: MediaController()
+        )
+        let matches = current.search("currentlocation")
+        #expect(matches.map(\.id) == [tab.id])
+        #expect(current.search("previouslocation").isEmpty)
+        let repaired = try #require(ModelContext(store).fetch(FetchDescriptor<Tab>()).first)
+        #expect(repaired.urlString == location.absoluteString)
+        #expect(repaired.savedURL == previous)
+        #expect(matches.first?.browserPage == nil)
     }
 
     @Test func historyKeepsTheLocationAndSpaceAtVisitTime() async throws {
