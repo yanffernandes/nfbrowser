@@ -56,6 +56,7 @@ private final class RequestCountingURLProtocol: URLProtocol, @unchecked Sendable
     override func stopLoading() {}
 }
 
+@MainActor
 struct SpacePrivacyTests {
     @Test func storesPrivacySettingsPerSpaceIndependently() {
         let store = SettingsStore.shared

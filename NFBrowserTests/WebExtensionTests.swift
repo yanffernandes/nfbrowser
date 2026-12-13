@@ -108,7 +108,7 @@ struct WebExtensionTests {
     }
 
     @Test(.enabled(if: ProcessInfo.processInfo.environment["NFBROWSER_LIVE_WEB_STORE"] == "1"))
-    func liveChromeWebStoreDownloadAndExtraction() async throws {
+    @MainActor func liveChromeWebStoreDownloadAndExtraction() async throws {
         // Download a small, popular open-source extension (Cookie-Editor: hlkenndednhfkekhgcdicdfddnkalmdm)
         let extId = "hlkenndednhfkekhgcdicdfddnkalmdm"
         let service = ChromeWebStoreService.shared
