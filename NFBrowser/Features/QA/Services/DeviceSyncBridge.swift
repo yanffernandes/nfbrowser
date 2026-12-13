@@ -1,5 +1,5 @@
 import Foundation
-import WebKit
+@preconcurrency import WebKit
 
 /// A QA pane whose scrolls and clicks are mirrored to the other panes.
 protocol DeviceSyncPeer: AnyObject {
@@ -19,19 +19,20 @@ extension NFChromiumBrowserView: DeviceSyncPeer {
 }
 
 final class DeviceSyncBridge: NSObject, WKScriptMessageHandler {
-    static let shared = DeviceSyncBridge()
     static let messageName = "qaSyncEvent"
     static let chromiumBindingName = "__nfQASync"
 
     private struct PeerRegistration {
-        let id: UUID
         weak var peer: DeviceSyncPeer?
     }
 
     private var peers: [PeerRegistration] = []
     private var isDispatching = false
 
-    override private init() {
+    private let isEnabled: () -> Bool
+
+    init(isEnabled: @escaping () -> Bool) {
+        self.isEnabled = isEnabled
         super.init()
     }
 
@@ -116,16 +117,23 @@ final class DeviceSyncBridge: NSObject, WKScriptMessageHandler {
     })();
     """
 
-    var isEnabled: Bool = true
+    func install(in controller: WKUserContentController) {
+        controller.add(self, name: Self.messageName)
+        controller.addUserScript(WKUserScript(
+            source: Self.injectionScript,
+            injectionTime: .atDocumentEnd,
+            forMainFrameOnly: false
+        ))
+    }
 
-    func register(id: UUID, peer: DeviceSyncPeer) {
-        peers.removeAll { $0.peer == nil || $0.id == id }
-        peers.append(PeerRegistration(id: id, peer: peer))
+    func register(_ peer: DeviceSyncPeer) {
+        unregister(peer)
+        peers.append(PeerRegistration(peer: peer))
         peer.runSyncScript(Self.injectionScript)
     }
 
-    func unregister(id: UUID) {
-        peers.removeAll { $0.id == id }
+    func unregister(_ peer: DeviceSyncPeer) {
+        peers.removeAll { $0.peer == nil || $0.peer === peer }
     }
 
     /// Setup for Chromium panes, which report through a DevTools binding; the script is
@@ -156,8 +164,11 @@ final class DeviceSyncBridge: NSObject, WKScriptMessageHandler {
         dispatch(event, from: message.webView)
     }
 
-    private func dispatch(_ event: [String: Any], from source: AnyObject?) {
-        guard isEnabled, !isDispatching, let type = event["type"] as? String else { return }
+    private func dispatch(_ event: [String: Any], from source: DeviceSyncPeer?) {
+        guard isEnabled(), !isDispatching,
+              let source, peers.contains(where: { $0.peer === source }),
+              let type = event["type"] as? String
+        else { return }
 
         isDispatching = true
         defer { isDispatching = false }

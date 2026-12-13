@@ -12,11 +12,7 @@ final class QAModeState: ObservableObject {
     @Published var isMultiDeviceActive: Bool = false
     @Published var isCrossEngineActive: Bool = false
     @Published var multiDevicePresets: [ViewportPreset] = [.mobileM, .tablet, .laptop]
-    @Published var isSyncEnabled: Bool = true {
-        didSet {
-            DeviceSyncBridge.shared.isEnabled = isSyncEnabled
-        }
-    }
+    @Published var isSyncEnabled: Bool = true
 
     @Published var activeVisionFilter: VisionDefectFilter = .none
     @Published var forcedColorScheme: ForcedColorScheme = .system

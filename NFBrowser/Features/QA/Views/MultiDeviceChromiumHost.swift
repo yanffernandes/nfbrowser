@@ -9,23 +9,28 @@ struct MultiDeviceChromiumHost: NSViewRepresentable {
     let preset: ViewportPreset
     let viewport: CGSize
     let scale: CGFloat
-    let spaceID: UUID
+    let preview: QAPreviewContext
+    let syncBridge: DeviceSyncBridge
     /// Changes when the user reloads the device; nil until then.
     let reloadTrigger: UUID?
 
     final class Coordinator: NSObject, NFChromiumBrowserViewDelegate {
-        let id = UUID()
+        let syncBridge: DeviceSyncBridge
         var currentURL: URL?
         var lastReloadTrigger: UUID?
         var viewport: CGSize = .zero
         var scale: CGFloat = 1
+
+        init(syncBridge: DeviceSyncBridge) {
+            self.syncBridge = syncBridge
+        }
 
         func chromiumBrowserView(
             _ view: NFChromiumBrowserView,
             didReceiveDevToolsEvent method: String,
             params: [String: Any]
         ) {
-            DeviceSyncBridge.shared.handleChromiumEvent(method: method, params: params, from: view)
+            syncBridge.handleChromiumEvent(method: method, params: params, from: view)
         }
 
         /// Links that would open a tab stay in the device pane.
@@ -40,13 +45,13 @@ struct MultiDeviceChromiumHost: NSViewRepresentable {
     }
 
     func makeCoordinator() -> Coordinator {
-        Coordinator()
+        Coordinator(syncBridge: syncBridge)
     }
 
     func makeNSView(context: Context) -> NFChromiumBrowserView {
         let view = NFChromiumBrowserView.makePane(
-            profileIdentifier: spaceID.uuidString,
-            persistent: true,
+            profileIdentifier: preview.spaceID.uuidString,
+            persistent: !preview.isPrivate,
             url: url,
             setup: DeviceSyncBridge.chromiumSetup + Self.deviceEmulation(for: preset)
                 + [Self.metrics(for: preset, viewport: viewport, scale: scale)]
@@ -57,7 +62,7 @@ struct MultiDeviceChromiumHost: NSViewRepresentable {
         context.coordinator.lastReloadTrigger = reloadTrigger
         context.coordinator.viewport = viewport
         context.coordinator.scale = scale
-        DeviceSyncBridge.shared.register(id: context.coordinator.id, peer: view)
+        context.coordinator.syncBridge.register(view)
         return view
     }
 
@@ -69,19 +74,19 @@ struct MultiDeviceChromiumHost: NSViewRepresentable {
             let metrics = Self.metrics(for: preset, viewport: viewport, scale: scale)
             view.sendDevToolsMethod(metrics.method, params: metrics.params, completion: nil)
         }
-        if coordinator.lastReloadTrigger != reloadTrigger {
-            coordinator.lastReloadTrigger = reloadTrigger
-            view.reload()
-            return
-        }
-        if let current = coordinator.currentURL, current != url {
+        let shouldReload = coordinator.lastReloadTrigger != reloadTrigger
+        coordinator.lastReloadTrigger = reloadTrigger
+        if coordinator.currentURL != url {
             coordinator.currentURL = url
             view.load(url)
+        } else if shouldReload {
+            view.reload()
         }
     }
 
     static func dismantleNSView(_ view: NFChromiumBrowserView, coordinator: Coordinator) {
-        DeviceSyncBridge.shared.unregister(id: coordinator.id)
+        coordinator.syncBridge.unregister(view)
+        view.delegate = nil
         view.closeBrowser()
     }
 

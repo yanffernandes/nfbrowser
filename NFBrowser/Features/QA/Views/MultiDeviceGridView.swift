@@ -7,13 +7,38 @@ struct MultiDeviceGridView: View {
     @ObservedObject var qaState: QAModeState
     let onScreenshot: () -> Void
 
-    @State private var orientationOverrides: [ViewportPreset: Bool] = [:]
-    @State private var reloadTokens: [ViewportPreset: UUID] = [:]
-
     init(tab: Tab, qaState: QAModeState? = nil, onScreenshot: @escaping () -> Void) {
         self.tab = tab
         self.qaState = qaState ?? tab.qaState
         self.onScreenshot = onScreenshot
+    }
+
+    var body: some View {
+        let preview = QAPreviewContext(tab: tab, qaState: qaState)
+        MultiDeviceGridContent(tab: tab, qaState: qaState, preview: preview, onScreenshot: onScreenshot)
+            .id(preview)
+    }
+}
+
+private struct MultiDeviceGridContent: View {
+    @ObservedObject var tab: Tab
+    @ObservedObject var qaState: QAModeState
+    let preview: QAPreviewContext
+    let onScreenshot: () -> Void
+
+    @State private var orientationOverrides: [ViewportPreset: Bool] = [:]
+    @State private var reloadTokens: [ViewportPreset: UUID] = [:]
+    @State private var syncBridge: DeviceSyncBridge
+
+    init(tab: Tab, qaState: QAModeState, preview: QAPreviewContext, onScreenshot: @escaping () -> Void) {
+        self.tab = tab
+        self.qaState = qaState
+        self.preview = preview
+        self.onScreenshot = onScreenshot
+        _syncBridge = State(initialValue: DeviceSyncBridge { [weak qaState] in
+            guard let qaState else { return false }
+            return qaState.isMultiDeviceActive && qaState.isSyncEnabled
+        })
     }
 
     var body: some View {
@@ -264,12 +289,13 @@ struct MultiDeviceGridView: View {
     /// Devices render with the Space's own engine.
     @ViewBuilder
     private func deviceContent(for preset: ViewportPreset, viewport: CGSize, scale: CGFloat) -> some View {
-        switch tab.container.engineKind {
+        switch preview.engineKind {
         case .webkit:
             MultiDeviceWebViewHost(
                 url: tab.currentPageURL ?? tab.url,
                 preset: preset,
-                spaceID: tab.container.id,
+                preview: preview,
+                syncBridge: syncBridge,
                 reloadTrigger: reloadTokens[preset]
             )
             .frame(width: viewport.width, height: viewport.height)
@@ -282,7 +308,8 @@ struct MultiDeviceGridView: View {
                 preset: preset,
                 viewport: viewport,
                 scale: scale,
-                spaceID: tab.container.id,
+                preview: preview,
+                syncBridge: syncBridge,
                 reloadTrigger: reloadTokens[preset]
             )
             .frame(width: viewport.width * scale, height: viewport.height * scale)
@@ -328,18 +355,22 @@ struct MultiDeviceGridView: View {
 
 // MARK: - MultiDeviceWebViewHost
 
-struct MultiDeviceWebViewHost: NSViewRepresentable {
+private struct MultiDeviceWebViewHost: NSViewRepresentable {
     let url: URL
     let preset: ViewportPreset
-    let spaceID: UUID
+    let preview: QAPreviewContext
+    let syncBridge: DeviceSyncBridge
     /// Changes when the user reloads the device; nil until then.
     let reloadTrigger: UUID?
 
     final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
-        let id = UUID()
+        let syncBridge: DeviceSyncBridge
         var currentURL: URL?
         var lastReloadTrigger: UUID?
-        weak var webView: WKWebView?
+
+        init(syncBridge: DeviceSyncBridge) {
+            self.syncBridge = syncBridge
+        }
 
         func webView(
             _ webView: WKWebView,
@@ -355,24 +386,18 @@ struct MultiDeviceWebViewHost: NSViewRepresentable {
     }
 
     func makeCoordinator() -> Coordinator {
-        Coordinator()
+        Coordinator(syncBridge: syncBridge)
     }
 
     func makeNSView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
-        let profile = BrowserEngine.shared.makeProfile(engineKind: .webkit, identifier: spaceID, isPrivate: false)
-        config.websiteDataStore = profile.dataStore
-        config.userContentController.add(DeviceSyncBridge.shared, name: DeviceSyncBridge.messageName)
-
-        let syncScript = WKUserScript(
-            source: DeviceSyncBridge.injectionScript,
-            injectionTime: .atDocumentEnd,
-            forMainFrameOnly: false
+        let profile = BrowserEngine.shared.makeProfile(
+            engineKind: .webkit, identifier: preview.spaceID, isPrivate: preview.isPrivate
         )
-        config.userContentController.addUserScript(syncScript)
+        config.websiteDataStore = profile.dataStore
+        context.coordinator.syncBridge.install(in: config.userContentController)
 
         let webView = WKWebView(frame: .zero, configuration: config)
-        context.coordinator.webView = webView
         context.coordinator.currentURL = url
         context.coordinator.lastReloadTrigger = reloadTrigger
         webView.navigationDelegate = context.coordinator
@@ -387,28 +412,28 @@ struct MultiDeviceWebViewHost: NSViewRepresentable {
             "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.3 Safari/605.1.15"
         }
         webView.customUserAgent = ua
+        context.coordinator.syncBridge.register(webView)
         webView.load(URLRequest(url: url))
-
-        DeviceSyncBridge.shared.register(id: context.coordinator.id, peer: webView)
         return webView
     }
 
     func updateNSView(_ nsView: WKWebView, context: Context) {
-        if context.coordinator.lastReloadTrigger != reloadTrigger {
-            context.coordinator.lastReloadTrigger = reloadTrigger
-            nsView.reload()
-            return
-        }
-
-        if let current = context.coordinator.currentURL, current != url {
-            context.coordinator.currentURL = url
+        let coordinator = context.coordinator
+        let shouldReload = coordinator.lastReloadTrigger != reloadTrigger
+        coordinator.lastReloadTrigger = reloadTrigger
+        if coordinator.currentURL != url {
+            coordinator.currentURL = url
             nsView.load(URLRequest(url: url))
+        } else if shouldReload {
+            nsView.reload()
         }
     }
 
     static func dismantleNSView(_ nsView: WKWebView, coordinator: Coordinator) {
-        DeviceSyncBridge.shared.unregister(id: coordinator.id)
-        nsView.stopLoading()
+        coordinator.syncBridge.unregister(nsView)
+        nsView.navigationDelegate = nil
+        nsView.uiDelegate = nil
         nsView.configuration.userContentController.removeScriptMessageHandler(forName: DeviceSyncBridge.messageName)
+        nsView.stopLoading()
     }
 }
