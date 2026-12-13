@@ -1,27 +1,23 @@
 import Foundation
 import Sparkle
 
-/// Sparkle owns verification, the installer and relaunch. The browser only
-/// supplies the interface and the policy for accepting a release.
+/// The updater retains its user driver. Keep the engine outside its callbacks
+/// so both can be released with the service after a session finishes.
 @MainActor
-final class SparkleUpdateDriver: NSObject, SPUUpdaterDelegate, SPUUserDriver {
-    private unowned let service: UpdateService
+final class SparkleUpdateSession {
     private var updater: SPUUpdater?
-    private var expected: UInt64 = 0
-    private var received: UInt64 = 0
+    private var driver: SparkleUpdateDriver?
 
-    init(service: UpdateService) {
-        self.service = service
-    }
-
-    func startCheck() throws {
+    func startCheck(for service: UpdateService) throws {
         if updater == nil {
-            let engine = SPUUpdater(hostBundle: .main, applicationBundle: .main, userDriver: self, delegate: self)
+            let driver = SparkleUpdateDriver(service: service)
+            let engine = SPUUpdater(hostBundle: .main, applicationBundle: .main, userDriver: driver, delegate: driver)
             // Scheduling is scoped to active non-private browser windows.
             engine.automaticallyChecksForUpdates = false
             engine.automaticallyDownloadsUpdates = false
             engine.sendsSystemProfile = false
             try engine.start()
+            self.driver = driver
             updater = engine
         }
         guard let updater, !updater.sessionInProgress else {
@@ -34,9 +30,22 @@ final class SparkleUpdateDriver: NSObject, SPUUpdaterDelegate, SPUUserDriver {
             updater.checkForUpdatesInBackground()
         }
     }
+}
+
+/// Sparkle can finish a cycle after the owner goes away. Acknowledge late
+/// callbacks and decline any pending action without starting an installation.
+@MainActor
+final class SparkleUpdateDriver: NSObject, SPUUpdaterDelegate, SPUUserDriver {
+    private weak var service: UpdateService?
+    private var expected: UInt64 = 0
+    private var received: UInt64 = 0
+
+    init(service: UpdateService) {
+        self.service = service
+    }
 
     func feedURLString(for updater: SPUUpdater) -> String? {
-        service.channel.feed.absoluteString
+        service?.channel.feed.absoluteString
     }
 
     func updaterShouldPromptForPermissionToCheck(forUpdates updater: SPUUpdater) -> Bool {
@@ -56,7 +65,7 @@ final class SparkleUpdateDriver: NSObject, SPUUpdaterDelegate, SPUUserDriver {
     }
 
     private func isAllowed(_ item: SUAppcastItem) -> Bool {
-        guard item.signingValidationStatus == .succeeded, item.channel == nil,
+        guard let service, item.signingValidationStatus == .succeeded, item.channel == nil,
               item.installationType == "application", !item.isInformationOnlyUpdate, !item.isDeltaUpdate,
               let current = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
         else { return false }
@@ -73,6 +82,7 @@ final class SparkleUpdateDriver: NSObject, SPUUpdaterDelegate, SPUUserDriver {
     }
 
     func showUserInitiatedUpdateCheck(cancellation: @escaping () -> Void) {
+        guard let service else { return cancellation() }
         service.cancelCheck(using: cancellation)
     }
 
@@ -81,6 +91,7 @@ final class SparkleUpdateDriver: NSObject, SPUUpdaterDelegate, SPUUserDriver {
         state: SPUUserUpdateState,
         reply: @escaping (SPUUserUpdateChoice) -> Void
     ) {
+        guard let service else { return reply(.dismiss) }
         guard isAllowed(item) else {
             service.fail("This package is not a verified NF Browser release.")
             reply(.dismiss)
@@ -107,12 +118,12 @@ final class SparkleUpdateDriver: NSObject, SPUUpdaterDelegate, SPUUserDriver {
     func showUpdateReleaseNotesFailedToDownloadWithError(_ error: Error) {}
 
     func showUpdateNotFoundWithError(_ error: Error, acknowledgement: @escaping () -> Void) {
-        service.finish(.current)
+        service?.finish(.current)
         acknowledgement()
     }
 
     func showUpdaterError(_ error: Error, acknowledgement: @escaping () -> Void) {
-        service.fail(Self.message(for: error as NSError))
+        service?.fail(Self.message(for: error as NSError))
         acknowledgement()
     }
 
@@ -142,6 +153,7 @@ final class SparkleUpdateDriver: NSObject, SPUUpdaterDelegate, SPUUserDriver {
     }
 
     func showDownloadInitiated(cancellation: @escaping () -> Void) {
+        guard let service else { return cancellation() }
         received = 0
         expected = service.release?.bytes ?? 0
         service.downloadStarted(cancel: cancellation)
@@ -156,19 +168,20 @@ final class SparkleUpdateDriver: NSObject, SPUUpdaterDelegate, SPUUserDriver {
         received += min(length, UInt64.max - received)
         guard expected > 0 else { return }
         let ratio = min(Double(received) / Double(expected), 1)
-        service.progress(.downloading(Int(100 * ratio)))
+        service?.progress(.downloading(Int(100 * ratio)))
     }
 
     func showDownloadDidStartExtractingUpdate() {
-        service.progress(.preparing(nil))
+        service?.progress(.preparing(nil))
     }
 
     func showExtractionReceivedProgress(_ progress: Double) {
         guard progress.isFinite else { return }
-        service.progress(.preparing(Int(100 * max(0, min(1, progress)))))
+        service?.progress(.preparing(Int(100 * max(0, min(1, progress)))))
     }
 
     func showReady(toInstallAndRelaunch reply: @escaping (SPUUserUpdateChoice) -> Void) {
+        guard let service else { return reply(.dismiss) }
         service.readyToRestart(install: { reply(.install) }, onQuit: { reply(.dismiss) })
     }
 
@@ -177,25 +190,25 @@ final class SparkleUpdateDriver: NSObject, SPUUpdaterDelegate, SPUUserDriver {
         retryTerminatingApplication: @escaping () -> Void
     ) {
         guard !applicationTerminated else { return }
-        service.offerRestartRetry(retryTerminatingApplication)
+        service?.offerRestartRetry(retryTerminatingApplication)
     }
 
     func showUpdateInstalledAndRelaunched(_ relaunched: Bool, acknowledgement: @escaping () -> Void) {
-        service.finish(.current)
+        service?.finish(.current)
         acknowledgement()
     }
 
     func dismissUpdateInstallation() {
-        service.endCycle()
+        service?.endCycle()
     }
 
     func showUpdateInFocus() {
-        service.minimize(false)
+        service?.minimize(false)
     }
 
     func updater(_ updater: SPUUpdater, didFinishUpdateCycleFor updateCheck: SPUUpdateCheck, error: Error?) {
         // Background checks may complete without showing the user driver.
-        guard service.phase == .checking else { return }
+        guard let service, service.awaitingSparkleResult else { return }
         if let error = error as NSError?, error.code != SUError.noUpdateError.rawValue {
             service.fail(Self.message(for: error))
         } else {

@@ -88,6 +88,34 @@ struct UpdateServiceTests {
         #expect(next.phase == .idle)
     }
 
+    @Test func finishingAnEarlierSparkleCycleDoesNotConsumeTheNextProbe() async throws {
+        let service = try UpdateService(defaults: store(), probe: { false })
+        service.checkForUpdates()
+        #expect(!service.awaitingSparkleResult)
+        service.endCycle()
+        #expect(service.phase == .checking)
+        try await settle(service)
+        #expect(service.phase == .unpublished)
+    }
+
+    @Test func lateDriverCallbacksAcknowledgeAndDeclineAfterServiceTeardown() throws {
+        let driver: SparkleUpdateDriver
+        do {
+            let owner = try UpdateService(defaults: store())
+            driver = SparkleUpdateDriver(service: owner)
+        }
+        var replies = 0
+        driver.showUserInitiatedUpdateCheck { replies += 1 }
+        driver.showDownloadInitiated { replies += 1 }
+        driver.showUpdaterError(URLError(.cancelled)) { replies += 1 }
+        driver.showReady { choice in
+            #expect(choice == .dismiss)
+            replies += 1
+        }
+        driver.dismissUpdateInstallation()
+        #expect(replies == 4)
+    }
+
     @Test func cancelledCheckCannotReplaceANewerResult() async throws {
         var requests = 0
         let service = try UpdateService(defaults: store(), probe: {

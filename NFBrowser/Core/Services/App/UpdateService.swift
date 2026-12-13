@@ -42,7 +42,7 @@ final class UpdateService: ObservableObject {
     private let probe: () async throws -> Bool
     private let manualReleasePage: (() async throws -> URL)?
     private let prepareForRestart: @MainActor () throws -> Void
-    private lazy var driver = SparkleUpdateDriver(service: self)
+    private let sparkle = SparkleUpdateSession()
     private var checkTask: Task<Void, Never>?
     private var hideTask: Task<Void, Never>?
     private var accept: (() -> Void)?
@@ -115,7 +115,7 @@ final class UpdateService: ObservableObject {
         }
         checkTask = nil
         do {
-            try driver.startCheck()
+            try sparkle.startCheck(for: self)
         } catch {
             fail(SparkleUpdateDriver.message(for: error as NSError))
         }
@@ -264,10 +264,16 @@ final class UpdateService: ObservableObject {
         }
     }
 
+    /// A new check can already be probing the feed when Sparkle finishes the preceding cycle.
+    /// Only hand control to the driver once this check has finished its own probe.
+    var awaitingSparkleResult: Bool {
+        phase == .checking && checkTask == nil
+    }
+
     func endCycle() {
         // Sparkle dismisses its UI immediately after our acknowledgements.
         // The result of a manual check stays visible for the user to read.
-        if phase.isBusy {
+        if phase.isBusy, checkTask == nil {
             reset()
         }
     }
