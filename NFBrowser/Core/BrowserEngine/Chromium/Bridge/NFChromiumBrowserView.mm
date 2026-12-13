@@ -92,6 +92,10 @@ static NSDictionary *NFDictionary(id _Nullable object) {
 
 #pragma mark - Callbacks from the CEF client
 
+namespace {
+class NFChromiumClient;
+}
+
 @interface NFChromiumBrowserView ()
 @property (nonatomic, readwrite, nullable) NSURL *currentURL;
 @property (nonatomic, readwrite, copy, nullable) NSString *title;
@@ -112,7 +116,7 @@ static NSDictionary *NFDictionary(id _Nullable object) {
 - (void)nf_loadFailed:(nullable NSURL *)url errorCode:(int)errorCode errorText:(NSString *)errorText;
 - (void)nf_contentBlockedPage:(nullable NSURL *)url;
 - (void)nf_requestNewTabWithURL:(NSURL *)url userGesture:(BOOL)userGesture inBackground:(BOOL)inBackground;
-- (void)nf_browserCreated:(CefRefPtr<CefBrowser>)browser;
+- (void)nf_browserCreated:(CefRefPtr<CefBrowser>)browser client:(NFChromiumClient *)client;
 - (void)nf_browserDidClose;
 - (BOOL)nf_beforeDownload:(CefRefPtr<CefDownloadItem>)item
             suggestedName:(NSString *)suggestedName
@@ -322,7 +326,7 @@ class NFChromiumClient : public CefClient,
                          public CefResourceRequestHandler,
                          public CefDevToolsMessageObserver {
    public:
-    explicit NFChromiumClient(NFChromiumBrowserView *view) : view_(view) {}
+    explicit NFChromiumClient(NFChromiumBrowserView *view) : view_(view), pending_view_(view) {}
 
     void Detach() { view_ = nil; }
 
@@ -367,9 +371,10 @@ class NFChromiumClient : public CefClient,
 
     void OnAfterCreated(CefRefPtr<CefBrowser> browser) override {
         [NFChromiumRuntime.shared browserDidCreate:browser];
-        NFChromiumBrowserView *view = view_;
+        __attribute__((objc_precise_lifetime)) NFChromiumBrowserView *view = view_;
+        pending_view_ = nil;
         if (view) {
-            [view nf_browserCreated:browser];
+            [view nf_browserCreated:browser client:this];
         } else {
             browser->GetHost()->CloseBrowser(true);
         }
@@ -655,6 +660,8 @@ class NFChromiumClient : public CefClient,
 
    private:
     __weak NFChromiumBrowserView *view_;
+    // CEF uses the native parent handle while the creation request is pending.
+    __strong NFChromiumBrowserView *pending_view_;
     NFTrackerBlocklist blocklist_;
     NFContentRuleLists contentRules_;
     IMPLEMENT_REFCOUNTING(NFChromiumClient);
@@ -708,34 +715,34 @@ typedef void (^NFDevToolsCompletion)(NSDictionary<NSString *, id> *_Nullable, NS
 
 - (void)setBlockedThirdPartyHosts:(NSSet<NSString *> *)hosts {
     _blockedThirdPartyHosts = [hosts copy];
-    [self applyBlockedHostsToClient];
+    [self applyBlockedHostsToClient:_client.get()];
 }
 
-- (void)applyBlockedHostsToClient {
-    if (!_client) {
+- (void)applyBlockedHostsToClient:(NFChromiumClient *)client {
+    if (!client) {
         return;
     }
     std::unordered_set<std::string> hosts;
     for (NSString *host in _blockedThirdPartyHosts) {
         hosts.insert(host.lowercaseString.UTF8String);
     }
-    _client->Blocklist().SetBlockedHosts(std::move(hosts));
+    client->Blocklist().SetBlockedHosts(std::move(hosts));
 }
 
 - (void)setContentRuleLists:(NSArray<NFChromiumContentRuleList *> *)lists {
     _contentRuleLists = [lists copy];
-    [self applyContentRuleListsToClient];
+    [self applyContentRuleListsToClient:_client.get()];
 }
 
-- (void)applyContentRuleListsToClient {
-    if (!_client) {
+- (void)applyContentRuleListsToClient:(NFChromiumClient *)client {
+    if (!client) {
         return;
     }
     std::vector<std::shared_ptr<const nf::ContentRuleSet>> ruleSets;
     for (NFChromiumContentRuleList *list in _contentRuleLists) {
         ruleSets.push_back(list.ruleSet);
     }
-    _client->ContentRules().Set(std::move(ruleSets));
+    client->ContentRules().Set(std::move(ruleSets));
 }
 
 - (BOOL)hasBrowser {
@@ -811,16 +818,16 @@ typedef void (^NFDevToolsCompletion)(NSDictionary<NSString *, id> *_Nullable, NS
         [NFChromiumRuntime.shared requestContextForProfile:_profileIdentifier persistent:_isPersistentProfile];
     std::string url = _pendingURL.absoluteString.UTF8String ?: "";
     _pendingURL = nil;
-    _client = new NFChromiumClient(self);
-    [self applyBlockedHostsToClient];
-    [self applyContentRuleListsToClient];
-    if (!CefBrowserHost::CreateBrowser(windowInfo, _client, url, browserSettings, nullptr, context)) {
+    CefRefPtr<NFChromiumClient> client = new NFChromiumClient(self);
+    [self applyBlockedHostsToClient:client.get()];
+    [self applyContentRuleListsToClient:client.get()];
+    if (!CefBrowserHost::CreateBrowser(windowInfo, client, url, browserSettings, nullptr, context)) {
         _isCreatingBrowser = NO;
         [self nf_loadFailed:nil errorCode:-1 errorText:@"Chromium could not create the browser."];
     }
 }
 
-- (void)nf_browserCreated:(CefRefPtr<CefBrowser>)browser {
+- (void)nf_browserCreated:(CefRefPtr<CefBrowser>)browser client:(NFChromiumClient *)client {
     _isCreatingBrowser = NO;
     _browser = browser;
     if (_closeRequested) {
@@ -828,6 +835,9 @@ typedef void (^NFDevToolsCompletion)(NSDictionary<NSString *, id> *_Nullable, NS
         return;
     }
 
+    _client = client;
+    [self applyBlockedHostsToClient:client];
+    [self applyContentRuleListsToClient:client];
     _devToolsRegistration = browser->GetHost()->AddDevToolsMessageObserver(_client);
     NSView *browserView = (__bridge NSView *)browser->GetHost()->GetWindowHandle();
     browserView.frame = self.bounds;
