@@ -13,6 +13,8 @@
 ## Everyday browsing
 
 - **Organize your sidebar.** Keep favorites at the top, pin pages inside folders and drag tabs into order. Switch spaces to move between accounts without mixing their cookies and site storage.
+- **Personalize each space.** Click the space name or palette icon to change its name, icon, color or engine. Pick a preset that follows the system appearance or choose a custom color. Select **Automatic** to restore the original color.
+- **Resize the sidebar.** Drag its inner edge or double-click the divider to reset the width. Narrow layouts switch to icons. The browser remembers the width on each side, including when the sidebar floats.
 - **Keep your place.** Preview links in Peek or compare two pages in Split View. Use **⌘⇧T** to reopen the last closed tab or pick one in **History → Recently Closed**. The tab returns to its space and, if still available, its folder.
 - **Choose the engine per space.** Start with WebKit or use Chromium through CEF. Compare the same site in both engines, preview viewport sizes and adjust content blocking per space.
 - **Work alongside an agent.** Open the terminal from the toolbar and run a local CLI next to the current page. An agent can inspect the page and use browser actions. The terminal runs with your macOS permissions. Review [how agent access works](SECURITY.md) before connecting a tool.

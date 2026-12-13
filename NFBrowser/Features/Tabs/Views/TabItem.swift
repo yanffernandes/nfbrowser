@@ -181,6 +181,7 @@ struct FavIcon: View {
 }
 
 struct TabItem: View {
+    @Environment(\.sidebarStyle) private var style
     let tab: Tab
     let isSelected: Bool
     let isDragging: Bool
@@ -214,7 +215,7 @@ struct TabItem: View {
     }
 
     private var showsCloseButton: Bool {
-        isHovering || isSelected
+        style != .icons && (isHovering || isSelected)
     }
 
     var body: some View {
@@ -228,26 +229,28 @@ struct TabItem: View {
                 fallbackSystemImage: tab.url.isFileURL ? "doc.text" : "globe",
                 size: 16
             )
-            tabTitle
-            if tab.isAgentActive {
-                Image(systemName: "sparkles")
-                    .font(.system(size: 10, weight: .bold))
-                    .foregroundStyle(
-                        LinearGradient(
-                            colors: [.purple, .blue],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
+            if style != .icons {
+                tabTitle
+                if tab.isAgentActive {
+                    Image(systemName: "sparkles")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(
+                            LinearGradient(
+                                colors: [.purple, .blue],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            )
                         )
-                    )
-                    .transition(.scale.combined(with: .opacity))
+                        .transition(.scale.combined(with: .opacity))
+                }
+                Spacer(minLength: 4)
+                audioMark
             }
-            Spacer(minLength: 4)
-            audioMark
         }
-        .padding(.leading, 6)
-        .padding(.trailing, 28)
+        .padding(.leading, style == .icons ? 0 : 6)
+        .padding(.trailing, style == .icons ? 0 : 28)
         .frame(height: 30)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: style == .icons ? .center : .leading)
         .onAppear {
             if tabManager.isActive(tab) {
                 tab
@@ -307,7 +310,9 @@ struct TabItem: View {
         .animation(InterfaceMotion.standard, value: isSelected)
         .geometryGroup()
         .accessibilityElement(children: .combine)
+        .accessibilityLabel(tab.displayTitle)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .help(tab.displayTitle)
     }
 
     @ViewBuilder

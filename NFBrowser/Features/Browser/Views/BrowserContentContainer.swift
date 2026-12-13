@@ -37,11 +37,9 @@ struct BrowserContentContainer<Content: View>: View {
                     )
                     : EdgeInsets(
                         top: 6,
-                        leading: sidebarManager.sidebarPosition != .primary || sidebarManager.hiddenSidebar
-                            .side == .primary ? 6 : 0,
+                        leading: sidebarManager.sidebarPosition != .primary || sidebarManager.isSidebarHidden ? 6 : 0,
                         bottom: 6,
-                        trailing: sidebarManager.sidebarPosition != .secondary || sidebarManager.hiddenSidebar
-                            .side == .secondary ? 6 : 0
+                        trailing: sidebarManager.sidebarPosition != .secondary || sidebarManager.isSidebarHidden ? 6 : 0
                     )
             )
             .animation(InterfaceMotion.standard, value: appState.isFullscreen)

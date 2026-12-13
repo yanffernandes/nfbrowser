@@ -390,6 +390,7 @@ class SettingsStore: ObservableObject {
     }
 
     func removeContainerSettings(for containerId: UUID) {
+        defaults.removeObject(forKey: SpaceColorStore.key(for: containerId))
         defaults.removeObject(forKey: keyForDefaultSearch(for: containerId))
         defaults.removeObject(forKey: keyForDefaultAI(for: containerId))
         defaults.removeObject(forKey: keyForAutoClear(for: containerId))

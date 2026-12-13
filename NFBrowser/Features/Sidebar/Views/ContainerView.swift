@@ -10,6 +10,8 @@ struct ContainerView: View {
     @EnvironmentObject var toolbarManager: ToolbarManager
     @EnvironmentObject var tabManager: TabManager
     @EnvironmentObject var privacyMode: PrivacyMode
+    @Environment(\.sidebarStyle) private var style
+    @EnvironmentObject private var dialogManager: DialogManager
     @EnvironmentObject var toastManager: ToastManager
     @State private var draggedItem: UUID?
 
@@ -20,73 +22,34 @@ struct ContainerView: View {
             if toolbarManager.isToolbarHidden {
                 SidebarURLDisplay()
             }
-            if !privacyMode.isPrivate {
-                // Space Header: Name and Engine Badge
-                HStack(alignment: .center, spacing: 8) {
-                    Text(container.name)
-                        .font(.system(size: 24, weight: .light))
-                        .foregroundColor(theme.foreground)
-                        .lineLimit(1)
-
-                    Spacer(minLength: 8)
-
-                    // Engine Badge
-                    HStack(spacing: 4) {
-                        Image(systemName: container.engineKind.iconSystemName)
-                            .font(.system(size: 9, weight: .medium))
-                        Text(container.engineKind.displayName)
-                            .font(.system(size: 10, weight: .semibold))
+            if privacyMode.isPrivate {
+                if style == .icons {
+                    Image(systemName: "lock.fill")
+                        .frame(maxWidth: .infinity)
+                        .accessibilityLabel("Private Browsing")
+                } else {
+                    VStack(spacing: 6) {
+                        Text("Private Browsing").font(.headline)
+                        Text("Your activity is not being saved").font(.callout).foregroundStyle(.secondary)
                     }
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 3)
-                    .background(
-                        container.engineKind == .chromium
-                            ? Color.blue.opacity(0.18)
-                            : theme.mutedBackground
-                    )
-                    .foregroundColor(
-                        container.engineKind == .chromium
-                            ? Color.blue
-                            : theme.mutedForeground
-                    )
-                    .clipShape(Capsule())
+                    .multilineTextAlignment(.center)
+                    .padding(8)
+                    .frame(maxWidth: .infinity)
+                    .background(theme.sidebarField, in: RoundedRectangle(cornerRadius: 12))
                 }
-                .padding(.top, 2)
-
-                FavTabsGrid(
-                    tabs: ordered.filter { $0.type == .fav },
-                    draggedItem: $draggedItem,
-                    onDrag: dragTab,
-                    selectedContainerId: selectedContainer,
-                    onSelect: selectTab,
-                    onFavoriteToggle: toggleFavorite,
-                    onClose: removeTab,
-                    onDuplicate: duplicateTab,
-                    onMoveToContainer: moveTab
-                )
             } else {
-                VStack(alignment: .center, spacing: 8) {
-                    Text("Private Browsing")
-                        .font(.title2)
-                        .fontWeight(.semibold)
-                        .foregroundColor(.primary)
-
-                    Text("Your activity is not being saved")
-                        .font(.subheadline)
-                        .foregroundColor(.secondary)
+                spaceHeader
+                if style == .standard {
+                    favorites(ordered)
                 }
-                .frame(maxWidth: .infinity, alignment: .center)
-                .padding()
-                .background(
-                    RoundedRectangle(cornerRadius: 12)
-                        .fill(Color.gray.opacity(0.1))
-                )
-                .padding(.horizontal)
             }
 
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 14) {
                     if !privacyMode.isPrivate {
+                        if style != .standard {
+                            favorites(ordered)
+                        }
                         PinnedTabsList(
                             tabs: ordered.filter { $0.type == .pinned && $0.folder == nil },
                             draggedItem: $draggedItem,
@@ -120,6 +83,61 @@ struct ContainerView: View {
                     )
                 }
             }
+        }
+    }
+
+    private var spaceHeader: some View {
+        Button {
+            dialogManager.editSpace(container, in: tabManager)
+        } label: {
+            HStack(spacing: 6) {
+                if style == .icons {
+                    Image(systemName: container.systemImage)
+                        .font(.system(size: 16, weight: .semibold))
+                        .frame(maxWidth: .infinity)
+                } else {
+                    Text(container.name)
+                        .font(.system(size: style == .standard ? 23 : 17, weight: .light))
+                        .foregroundStyle(theme.foreground)
+                        .lineLimit(1)
+                    Spacer(minLength: 0)
+                    if style == .standard {
+                        Label(container.engineKind.displayName, systemImage: container.engineKind.iconSystemName)
+                            .font(.system(size: 10, weight: .semibold))
+                            .fixedSize()
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 3)
+                            .background(theme.mutedBackground, in: Capsule())
+                    }
+                    Image(systemName: "paintpalette")
+                        .font(.system(size: 13, weight: .medium))
+                        .frame(width: 22, height: 26)
+                }
+            }
+            .foregroundStyle(.secondary)
+            .frame(height: 30)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help("Edit \(container.name) • \(container.engineKind.displayName)")
+        .accessibilityLabel("Edit space \(container.name)")
+    }
+
+    @ViewBuilder
+    private func favorites(_ ordered: [Tab]) -> some View {
+        let tabs = ordered.filter { $0.type == .fav }
+        if style != .icons || !tabs.isEmpty {
+            FavTabsGrid(
+                tabs: tabs,
+                draggedItem: $draggedItem,
+                onDrag: dragTab,
+                selectedContainerId: selectedContainer,
+                onSelect: selectTab,
+                onFavoriteToggle: toggleFavorite,
+                onClose: removeTab,
+                onDuplicate: duplicateTab,
+                onMoveToContainer: moveTab
+            )
         }
     }
 
@@ -177,6 +195,7 @@ struct ContainerView: View {
 }
 
 struct SidebarTabSectionHeader: View {
+    @Environment(\.sidebarStyle) private var style
     let title: String
     let count: Int
 
@@ -184,16 +203,21 @@ struct SidebarTabSectionHeader: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            Text(title)
-                .font(.system(size: 11, weight: .medium))
-            Spacer(minLength: 8)
-            Text(count.formatted())
-                .font(.system(size: 11, weight: .medium).monospacedDigit())
+            if style == .icons {
+                Divider().frame(maxWidth: .infinity, maxHeight: 1)
+            } else {
+                Text(title)
+                    .font(.system(size: 11, weight: .medium))
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+                Text(count.formatted())
+                    .font(.system(size: 11, weight: .medium).monospacedDigit())
+            }
         }
         .foregroundStyle(theme.mutedForeground)
         .padding(.leading, 6)
         .padding(.trailing, 8)
-        .frame(height: 22)
+        .frame(height: style == .icons ? 4 : 22)
         .accessibilityElement(children: .combine)
     }
 }

@@ -3,6 +3,7 @@ import SwiftUI
 
 struct SidebarURLDisplay: View {
     @Environment(\.theme) private var theme
+    @Environment(\.sidebarStyle) private var style
     @EnvironmentObject var appState: AppState
     @EnvironmentObject var sidebarManager: SidebarManager
     @EnvironmentObject var tabManager: TabManager
@@ -31,7 +32,12 @@ struct SidebarURLDisplay: View {
 
     var body: some View {
         HStack(alignment: .center, spacing: 8) {
-            if let tab = tabManager.activeTab {
+            if style == .icons {
+                Image(systemName: "magnifyingglass")
+                    .frame(maxWidth: .infinity)
+                    .accessibilityLabel("Search or enter URL")
+                    .help(tabManager.activeTab?.url.absoluteString ?? "Search or enter URL")
+            } else if let tab = tabManager.activeTab {
                 HStack(spacing: 8) {
                     if tab.isLoading {
                         ProgressView()

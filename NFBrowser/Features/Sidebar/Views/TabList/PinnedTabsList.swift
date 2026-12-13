@@ -12,6 +12,7 @@ struct PinnedTabsList: View {
     let onDuplicate: (Tab) -> Void
     let onMoveToContainer: (Tab, TabContainer) -> Void
     let containers: [TabContainer]
+    @Environment(\.sidebarStyle) private var style
     @EnvironmentObject var tabManager: TabManager
 
     var body: some View {
@@ -21,7 +22,9 @@ struct PinnedTabsList: View {
                 count: tabs.count
             )
             if tabs.isEmpty {
-                EmptyPinnedTabs()
+                if style != .icons {
+                    EmptyPinnedTabs()
+                }
             } else {
                 ForEach(tabs) { tab in
                     TabItem(

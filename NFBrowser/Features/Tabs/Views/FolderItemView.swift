@@ -15,6 +15,7 @@ struct FolderItemView: View {
     let containers: [TabContainer]
 
     @EnvironmentObject private var tabManager: TabManager
+    @Environment(\.sidebarStyle) private var style
     @Environment(\.theme) private var theme
     @State private var isHovering = false
     @State private var isRenaming = false
@@ -30,36 +31,42 @@ struct FolderItemView: View {
         VStack(alignment: .leading, spacing: 4) {
             // Folder header row
             HStack(spacing: 8) {
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 9, weight: .semibold))
-                    .foregroundStyle(theme.mutedForeground)
-                    .rotationEffect(.degrees(folder.isOpened ? 90 : 0))
-                    .frame(width: 16, height: 16)
-
-                if isRenaming {
-                    TextField("Folder name", text: $newFolderName, onCommit: {
-                        tabManager.renameFolder(folder, to: newFolderName)
-                        isRenaming = false
-                    })
-                    .textFieldStyle(.plain)
-                    .font(.system(size: 12, weight: .medium))
+                if style == .icons, !isRenaming {
+                    Image(systemName: folder.isOpened ? "folder.fill" : "folder")
+                        .frame(maxWidth: .infinity)
                 } else {
-                    Text(folder.name)
-                        .font(.system(size: 13))
-                        .foregroundColor(theme.foreground)
-                        .lineLimit(1)
-                }
-
-                Spacer()
-
-                if !sortedTabs.isEmpty {
-                    Text("\(sortedTabs.count)")
-                        .font(.system(size: 11, weight: .medium).monospacedDigit())
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 9, weight: .semibold))
                         .foregroundStyle(theme.mutedForeground)
+                        .rotationEffect(.degrees(folder.isOpened ? 90 : 0))
+                        .frame(width: 16, height: 16)
+
+                    if isRenaming {
+                        TextField("Folder name", text: $newFolderName, onCommit: {
+                            tabManager.renameFolder(folder, to: newFolderName)
+                            isRenaming = false
+                        })
+                        .textFieldStyle(.plain)
+                        .font(.system(size: 12, weight: .medium))
+                    } else {
+                        Text(folder.name)
+                            .font(.system(size: 13))
+                            .foregroundColor(theme.foreground)
+                            .lineLimit(1)
+                    }
+
+                    Spacer()
+
+                    if !sortedTabs.isEmpty {
+                        Text("\(sortedTabs.count)")
+                            .font(.system(size: 11, weight: .medium).monospacedDigit())
+                            .foregroundStyle(theme.mutedForeground)
+                    }
                 }
             }
-            .padding(.leading, 6)
-            .padding(.trailing, 28)
+            .help(folder.name)
+            .padding(.leading, style == .icons ? 0 : 6)
+            .padding(.trailing, style == .icons ? 0 : 28)
             .frame(height: 30)
             .background(
                 RoundedRectangle(cornerRadius: 6, style: .continuous)
@@ -79,7 +86,7 @@ struct FolderItemView: View {
                                 isHovering = hovering
                             }
                         },
-                        ignoresTrailing: isHovering ? 28 : 0
+                        ignoresTrailing: isHovering && style != .icons ? 28 : 0
                     )
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
@@ -93,8 +100,8 @@ struct FolderItemView: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .opacity(isHovering ? 1 : 0)
-                .allowsHitTesting(isHovering)
+                .opacity(isHovering && style != .icons ? 1 : 0)
+                .allowsHitTesting(isHovering && style != .icons)
                 .help("New Tab in “\(folder.name)”")
             }
             .contextMenu {
@@ -141,7 +148,7 @@ struct FolderItemView: View {
                             onMoveToContainer: { onMoveToContainer(tab, $0) },
                             availableContainers: containers
                         )
-                        .padding(.leading, 14)
+                        .padding(.leading, style == .icons ? 0 : 14)
                     }
                 }
                 .transition(.opacity.combined(with: .move(edge: .top)))

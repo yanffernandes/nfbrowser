@@ -4,8 +4,8 @@ options:
 
 settings:
   base:
-    MARKETING_VERSION: 0.2.17
-    CURRENT_PROJECT_VERSION: 108
+    MARKETING_VERSION: 0.2.18
+    CURRENT_PROJECT_VERSION: 109
 
 # Chromium (CEF) helper apps. CEF on macOS needs five of them in
 # NFBrowser.app/Contents/Frameworks, named after the main executable.

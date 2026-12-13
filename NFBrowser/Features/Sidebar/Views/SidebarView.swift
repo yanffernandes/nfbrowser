@@ -12,7 +12,18 @@ struct SidebarView: View {
     @EnvironmentObject var privacyMode: PrivacyMode
     @EnvironmentObject var media: MediaController
     @EnvironmentObject var sidebarManager: SidebarManager
+    @EnvironmentObject private var dialogManager: DialogManager
     @EnvironmentObject var toolbarManager: ToolbarManager
+
+    @ObservedObject private var colors = SpaceColorStore.shared
+
+    private var spaceID: UUID? {
+        privacyMode.isPrivate ? nil : tabManager.activeContainer?.id
+    }
+
+    private var spaceColor: SpaceColor {
+        spaceID.map { colors.color(for: $0) } ?? .automatic
+    }
 
     @Query var rawContainers: [TabContainer]
 
@@ -21,8 +32,6 @@ struct SidebarView: View {
     }
 
     @ObserveInjection var inject
-
-    @State private var isHoveringSidebarToggle = false
 
     /// Downloads transition state
     @State private var dragOffset: CGFloat = 0
@@ -49,33 +58,38 @@ struct SidebarView: View {
         GeometryReader { geo in
             let width = geo.size.width
             let progress = transitionProgress(for: width)
+            let downloadsInFront = progress >= 0.5
+            let style = SidebarStyle(width: width)
 
             ZStack(alignment: .leading) {
                 // Spaces content - pushes back and blurs out when downloads is shown
-                spacesContent
+                spacesContent(style: style)
+                    .environment(\.sidebarStyle, style)
                     .frame(width: width)
                     .offset(x: width * 0.12 * progress)
                     .scaleEffect(CGFloat(1.0) - 0.06 * progress, anchor: .center)
                     .opacity(CGFloat(1.0) - 0.5 * progress)
-                    .allowsHitTesting(progress < 0.5)
+                    .allowsHitTesting(!downloadsInFront)
+                    .disabled(downloadsInFront)
+                    .accessibilityHidden(downloadsInFront)
 
                 // Downloads history - slides in from leading edge
                 DownloadsHistoryView()
                     .frame(width: width)
+                    .clipped()
                     .offset(x: -width + width * progress)
                     .shadow(color: .black.opacity(0.08 * Double(progress)), radius: 8, x: 4, y: 0)
-                    .allowsHitTesting(progress >= 0.5)
+                    .allowsHitTesting(downloadsInFront)
+                    .disabled(!downloadsInFront)
+                    .accessibilityHidden(!downloadsInFront)
             }
             .clipped()
             // Swipe-to-dismiss gesture on the whole sidebar when downloads is showing
             .simultaneousGesture(downloadsNavigationGesture(width: width))
         }
-        .background(
-            SpaceWash.fill(
-                for: privacyMode.isPrivate ? nil : tabManager.activeContainer?.id,
-                scheme: colorScheme
-            )
-        )
+        .withTheme()
+        .environment(\.colorScheme, spaceColor.sidebarScheme(for: colorScheme))
+        .background(spaceColor.fill(for: spaceID, scheme: colorScheme))
         .animation(InterfaceMotion.standard, value: tabManager.activeContainer?.id)
         .enableInjection()
     }
@@ -144,10 +158,12 @@ struct SidebarView: View {
 
     // MARK: - Spaces Content
 
-    private var spacesContent: some View {
+    private func spacesContent(style: SidebarStyle) -> some View {
         let spaces = containers
         return VStack(alignment: .leading, spacing: 0) {
-            if sidebarManager.sidebarPosition == .secondary, !toolbarManager.isToolbarHidden {
+            if style == .icons {
+                Spacer().frame(height: 4)
+            } else if sidebarManager.sidebarPosition == .secondary, !toolbarManager.isToolbarHidden {
                 Spacer().frame(height: 8)
             } else if appState.isFullscreen, !toolbarManager.isToolbarHidden {
                 Spacer().frame(height: 8)
@@ -157,19 +173,20 @@ struct SidebarView: View {
             SidebarSpacePager(containers: spaces)
 
             if shouldShowMediaWidget {
-                GlobalMediaPlayer()
-                    .environmentObject(media)
-                    .padding(.horizontal, 10)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                mediaControls(style: style)
             }
 
             if !privacyMode.isPrivate {
-                HStack(spacing: 4) {
-                    DownloadsWidget()
-                    ContainerSwitcher(orderedContainers: spaces, onContainerSelected: onContainerSelected)
-                    NewContainerButton()
+                if style == .icons {
+                    compactSpaceMenu(spaces)
+                } else {
+                    HStack(spacing: 4) {
+                        DownloadsWidget()
+                        ContainerSwitcher(orderedContainers: spaces, onContainerSelected: onContainerSelected)
+                        NewContainerButton()
+                    }
+                    .padding(.horizontal, style == .narrow ? 4 : 10)
                 }
-                .padding(.horizontal, 10)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -181,6 +198,53 @@ struct SidebarView: View {
                 trailing: 0
             )
         )
+    }
+
+    @ViewBuilder
+    private func mediaControls(style: SidebarStyle) -> some View {
+        if style == .standard {
+            GlobalMediaPlayer()
+                .environmentObject(media)
+                .padding(.horizontal, 10)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+        } else if let playing = media.visibleSessions.first(where: { $0.tabID != tabManager.activeTab?.id }) {
+            Button {
+                media.togglePlayPause(playing.tabID)
+            } label: {
+                Image(systemName: playing.isPlaying ? "pause.fill" : "play.fill")
+                    .frame(width: 28, height: 28)
+                    .background(theme.sidebarField, in: Circle())
+            }
+            .buttonStyle(.plain)
+            .frame(maxWidth: .infinity)
+            .help(playing.title)
+            .accessibilityLabel(playing.isPlaying ? "Pause" : "Play")
+            .contextMenu {
+                Button("Go to playing tab") { tabManager.activateTab(id: playing.tabID) }
+            }
+        }
+    }
+
+    private func compactSpaceMenu(_ spaces: [TabContainer]) -> some View {
+        Menu {
+            ForEach(spaces, id: \.id) { space in
+                Button { onContainerSelected(container: space) } label: {
+                    Label(space.name, systemImage: space.systemImage)
+                }
+            }
+            Divider()
+            Button("New Space…") { dialogManager.editSpace(in: tabManager) }
+            Button("Downloads") { downloadManager.isShowingDownloadsHistory = true }
+        } label: {
+            Image(systemName: "square.stack")
+                .frame(width: 28, height: 28)
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .frame(maxWidth: .infinity)
+        .help("Switch spaces or open downloads")
+        .accessibilityLabel("Spaces and downloads")
     }
 
     private func onContainerSelected(container: TabContainer) {

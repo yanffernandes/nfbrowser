@@ -6,6 +6,7 @@
 import SwiftUI
 
 struct SidebarHeader: View {
+    @Environment(\.sidebarStyle) private var style
     @Environment(\.theme) private var theme
     @Environment(\.window) private var window: NSWindow?
     @EnvironmentObject var appState: AppState
@@ -24,7 +25,25 @@ struct SidebarHeader: View {
                     .frame(height: 30)
             }
 
-            if toolbarManager.isToolbarHidden {
+            if toolbarManager.isToolbarHidden, style == .narrow {
+                Spacer(minLength: 0)
+                Menu {
+                    Button("Hide Sidebar") { sidebarManager.toggleSidebar() }
+                    Divider()
+                    Button("Back") { tabManager.activeTab?.goBack() }
+                        .disabled(tabManager.activeTab?.canGoBack != true)
+                    Button("Forward") { tabManager.activeTab?.goForward() }
+                        .disabled(tabManager.activeTab?.canGoForward != true)
+                    Button("Reload") { tabManager.activeTab?.reload() }
+                        .disabled(tabManager.activeTab == nil)
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .accessibilityLabel("Navigation")
+            } else if toolbarManager.isToolbarHidden {
                 HStack(spacing: 0) {
                     if sidebarManager.sidebarPosition == .primary {
                         URLBarButton(
@@ -86,7 +105,7 @@ struct SidebarHeader: View {
                 }
             }
         }
-        .padding(.horizontal, 18)
+        .padding(.horizontal, style == .narrow ? 8 : 18)
         .frame(height: 38)
         .contentShape(Rectangle())
         .onTapGesture(count: 2) {

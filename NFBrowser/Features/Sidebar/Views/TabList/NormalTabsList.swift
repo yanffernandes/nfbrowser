@@ -17,6 +17,7 @@ struct NormalTabsList: View {
         ) -> Void
     let onAddNewTab: () -> Void
     let containers: [TabContainer]
+    @Environment(\.sidebarStyle) private var style
     @Environment(\.theme) private var theme
     @EnvironmentObject var tabManager: TabManager
 
@@ -27,19 +28,21 @@ struct NormalTabsList: View {
             HStack(spacing: 6) {
                 NewTabButton(addNewTab: onAddNewTab)
 
-                Button {
-                    let count = container.folders.count + 1
-                    withAnimation(InterfaceMotion.standard) {
-                        tabManager.createFolder(name: "Folder \(count)", in: container)
+                if style != .icons {
+                    Button {
+                        let count = container.folders.count + 1
+                        _ = withAnimation(InterfaceMotion.standard) {
+                            tabManager.createFolder(name: "Folder \(count)", in: container)
+                        }
+                    } label: {
+                        Image(systemName: "folder.badge.plus")
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(theme.mutedForeground)
+                            .frame(width: 28, height: 28)
                     }
-                } label: {
-                    Image(systemName: "folder.badge.plus")
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(theme.mutedForeground)
-                        .frame(width: 28, height: 28)
+                    .buttonStyle(.plain)
+                    .help("New Folder")
                 }
-                .buttonStyle(.plain)
-                .help("New Folder")
             }
 
             // Folders

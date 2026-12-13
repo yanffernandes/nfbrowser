@@ -7,14 +7,12 @@ struct ContainerForm: View {
     let onSubmit: () -> Void
 
     @Environment(\.theme) private var theme
-    @FocusState private var isNameFocused: Bool
 
     var body: some View {
         HStack(spacing: 8) {
             iconButton
             nameTextField
         }
-        .onAppear { isNameFocused = true }
     }
 
     private var iconButton: some View {
@@ -63,8 +61,8 @@ struct ContainerForm: View {
         OraInput(
             text: $name,
             placeholder: "eg. work, streaming, finance...",
+            focusOnAppear: true,
             onSubmit: onSubmit
         )
-        .focused($isNameFocused)
     }
 }

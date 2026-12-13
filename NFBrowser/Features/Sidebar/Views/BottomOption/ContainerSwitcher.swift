@@ -11,6 +11,7 @@ struct ContainerSwitcher: View {
     @EnvironmentObject var tabManager: TabManager
     @EnvironmentObject var dialogManager: DialogManager
 
+    @ObservedObject private var colors = SpaceColorStore.shared
     @State private var hoveredContainer: UUID?
 
     private let minButtonWidth: CGFloat = 22
@@ -103,7 +104,7 @@ struct ContainerSwitcher: View {
                 .overlay(alignment: .bottom) {
                     if isActive {
                         Capsule()
-                            .fill(SpaceWash.accent(for: container.id, scheme: colorScheme))
+                            .fill(colors.color(for: container.id).accent(for: container.id, scheme: colorScheme))
                             .frame(width: 12, height: 3)
                             .padding(.bottom, 2)
                     }
@@ -119,7 +120,13 @@ struct ContainerSwitcher: View {
             hoveredContainer = isHovering ? container.id : nil
         }
         .contextMenu {
-            Menu("Ícone") {
+            Button {
+                dialogManager.editSpace(container, in: tabManager)
+            } label: {
+                Label("Edit Space…", systemImage: "paintpalette")
+            }
+
+            Menu("Icon") {
                 ForEach(SpaceIcon.groups) { group in
                     Section(group.title) {
                         ForEach(group.icons) { icon in
@@ -150,15 +157,6 @@ struct ContainerSwitcher: View {
                 NotificationCenter.default.post(name: .importBrowserData, object: host)
             }
 
-            Button("Edit Space") {
-                dialogManager.show { id in
-                    EditContainerModal(
-                        container: container,
-                        dismiss: { dialogManager.dismiss(id: id) }
-                    )
-                    .environmentObject(tabManager)
-                }
-            }
             Button("Delete Space") {
                 let id = container.id
                 let name = container.name

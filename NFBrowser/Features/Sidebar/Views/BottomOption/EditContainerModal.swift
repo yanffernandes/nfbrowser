@@ -1,116 +1,138 @@
 import SwiftUI
 
+extension DialogManager {
+    @MainActor
+    func editSpace(_ space: TabContainer? = nil, in manager: TabManager) {
+        let draft = SpaceDraft(space)
+        show { [weak self] id in
+            EditContainerModal(draft: draft) { self?.dismiss(id: id) }
+                .environmentObject(manager)
+        }
+    }
+}
+
 struct EditContainerModal: View {
-    let container: TabContainer
+    @State var draft: SpaceDraft
     let dismiss: () -> Void
 
     @Environment(\.theme) private var theme
-    @EnvironmentObject var tabManager: TabManager
-
-    @State private var name: String = ""
-    @State private var iconSystemName: String = ""
-    @State private var selectedEngine: BrowserEngineKind = .webkit
+    @EnvironmentObject private var tabManager: TabManager
+    @State private var saveError: String?
 
     var body: some View {
-        // Outer frame
-        VStack(alignment: .leading, spacing: 0) {
-            // Inner content
-            VStack(alignment: .leading, spacing: 0) {
-                headerView
-                containerForm
-                Spacer()
-                actionButtons
-            }
-            .frame(
-                width: ContainerConstants.UI.newContainerDialogWidth,
-                height: ContainerConstants.UI.newContainerDialogHeight
-            )
-            .padding(12)
-            .background(theme.popoverMutedBackground)
-            .cornerRadius(11)
-            .overlay {
-                ConditionallyConcentricRectangle(cornerRadius: 11)
-                    .stroke(theme.border, lineWidth: 0.5)
-            }
-        }
-        .padding(3)
-        .background(theme.popoverBackground)
-        .cornerRadius(14)
-        .shadow(color: .black.opacity(0.25), radius: 20, y: 8)
-        .onAppear { setupInitialValues() }
-    }
-
-    private var headerView: some View {
         VStack(alignment: .leading, spacing: 16) {
-            OraIcons(icon: .spaceCards, size: .custom(48), color: theme.mutedForeground)
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Edit Space")
-                    .font(.system(size: 22, weight: .semibold))
-                    .foregroundColor(theme.foreground)
-                Text("Update name, icon, and browser engine")
-                    .font(.system(size: 13))
-                    .foregroundColor(theme.mutedForeground)
+            Text(draft.isNew ? "Create a new Space" : "Edit Space")
+                .font(.system(size: 20, weight: .semibold))
+            ViewThatFits(in: .vertical) {
+                editor(compact: false).fixedSize(horizontal: false, vertical: true)
+                editor(compact: true).fixedSize(horizontal: false, vertical: true)
+                ScrollView { editor(compact: true).padding(.horizontal, 2) }
+            }
+            if let saveError {
+                Text(saveError).font(.callout).foregroundStyle(theme.destructive)
+            }
+            HStack {
+                OraButton(label: "Cancel", variant: .secondary, keyboardShortcut: "esc", action: dismiss)
+                Spacer()
+                OraButton(
+                    label: "Save",
+                    isDisabled: draft.trimmedName.isEmpty,
+                    keyboardShortcut: "return",
+                    action: save
+                )
+                .keyboardShortcut(.defaultAction)
             }
         }
-        .padding(.bottom, 20)
+        .frame(width: ContainerConstants.UI.newContainerDialogWidth)
+        .padding(20)
+        .background {
+            RoundedRectangle(cornerRadius: 16)
+                .fill(theme.popoverBackground)
+                .shadow(color: .black.opacity(0.25), radius: 20, y: 8)
+        }
+        .overlay(RoundedRectangle(cornerRadius: 16).stroke(theme.border, lineWidth: 0.5))
+        .padding(.vertical, 10)
     }
 
-    private var containerForm: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            ContainerForm(
-                name: $name,
-                iconSystemName: $iconSystemName,
-                onSubmit: saveContainer
+    private func editor(compact: Bool) -> some View {
+        VStack(alignment: .leading, spacing: compact ? 8 : 16) {
+            SpacePreview(
+                id: draft.id,
+                name: draft.trimmedName.isEmpty ? "New Space" : draft.trimmedName,
+                icon: draft.systemImage,
+                engine: draft.engine,
+                color: draft.color
             )
-
-            // Engine Selection
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Browser Engine")
-                    .font(.system(size: 13))
-                    .foregroundColor(theme.mutedForeground)
-
+            ContainerForm(name: $draft.name, iconSystemName: $draft.icon, onSubmit: save)
+            SpaceColorPicker(spaceID: draft.id, selection: $draft.color)
+            Divider()
+            VStack(alignment: .leading, spacing: 8) {
+                if !compact {
+                    Text("Browser Engine")
+                        .font(.system(size: 13))
+                }
                 HStack(spacing: 8) {
                     ForEach(BrowserEngineKind.allCases) { engine in
                         EngineOptionButton(
                             engine: engine,
-                            isSelected: selectedEngine == engine,
-                            action: { selectedEngine = engine }
+                            isSelected: draft.engine == engine,
+                            action: { draft.engine = engine }
                         )
                     }
                 }
-
-                Text(selectedEngine.shortDescription)
-                    .font(.system(size: 11))
-                    .foregroundColor(theme.mutedForeground.opacity(0.85))
+                if !compact {
+                    Text(draft.engine.shortDescription)
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
+                if draft.isNew, !compact {
+                    Text("Spaces keep their own history, logins and engine data.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
             }
-            .padding(.top, 4)
         }
     }
 
-    private var actionButtons: some View {
-        HStack {
-            OraButton(label: "Cancel", variant: .secondary, keyboardShortcut: "esc", action: dismiss)
-            Spacer()
-            OraButton(label: "Save", isDisabled: name.isEmpty, keyboardShortcut: "return", action: saveContainer)
+    private func save() {
+        guard !draft.trimmedName.isEmpty else { return }
+        do {
+            try draft.save(in: tabManager)
+            dismiss()
+        } catch SpaceDraft.SaveError.unavailable {
+            saveError = "This space is no longer available."
+        } catch {
+            saveError = "Couldn’t save this space. Please try again."
         }
     }
+}
 
-    private func setupInitialValues() {
-        name = container.name
-        iconSystemName = container.systemImage
-        selectedEngine = container.engineKind
-    }
+struct SpacePreview: View {
+    let id: UUID
+    let name: String
+    let icon: String
+    let engine: BrowserEngineKind
+    let color: SpaceColor
+    @Environment(\.colorScheme) private var scheme
 
-    private func saveContainer() {
-        guard !name.isEmpty else { return }
-
-        let engineChanged = container.engineKind != selectedEngine
-        container.engineKind = selectedEngine
-        tabManager.renameContainer(container, name: name, emoji: "", iconSystemName: iconSystemName)
-        try? tabManager.modelContext.save()
-        if engineChanged {
-            tabManager.rebuildLoadedPages(for: container.id)
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: icon)
+                .font(.system(size: 17, weight: .medium))
+            Text(name)
+                .font(.system(size: 21, weight: .light))
+                .lineLimit(1)
+            Spacer(minLength: 4)
+            Label(engine.displayName, systemImage: engine.iconSystemName)
+                .font(.system(size: 11, weight: .medium))
+                .fixedSize()
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .background(.primary.opacity(0.12), in: Capsule())
         }
-        dismiss()
+        .padding(16)
+        .foregroundStyle(color.sidebarScheme(for: scheme) == .dark ? Color.white : .black)
+        .background(color.fill(for: id, scheme: scheme), in: RoundedRectangle(cornerRadius: 10))
+        .accessibilityElement(children: .combine)
     }
 }

@@ -9,8 +9,10 @@ struct SpacesSettingsView: View {
         case history(UUID)
     }
 
+    @Environment(\.colorScheme) private var colorScheme
     @Query var containers: [TabContainer]
 
+    @ObservedObject private var colors = SpaceColorStore.shared
     @StateObject private var settings = SettingsStore.shared
     @State private var searchService = SearchEngineService()
     @State private var selectedContainerId: UUID?
@@ -40,7 +42,13 @@ struct SpacesSettingsView: View {
                     HStack {
                         Image(systemName: container.systemImage)
                             .frame(width: 18)
-                        Text(container.name)
+                        Text(container.name).lineLimit(1)
+                        Spacer(minLength: 2)
+                        Circle()
+                            .fill(colors.color(for: container.id).fill(for: container.id, scheme: colorScheme))
+                            .frame(width: 12, height: 12)
+                            .overlay(Circle().strokeBorder(.primary.opacity(0.16), lineWidth: 0.5))
+                            .accessibilityHidden(true)
                     }
                     .tag(container.id)
                 }
@@ -53,6 +61,7 @@ struct SpacesSettingsView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
                     if let container = selectedContainer {
+                        appearanceCard(for: container)
                         SettingsCard(header: "Defaults") {
                             Grid(alignment: .leading, verticalSpacing: 12) {
                                 GridRow {
@@ -207,6 +216,24 @@ struct SpacesSettingsView: View {
                     await AdBlockService.shared.registerSpace(containerId: container.id)
                 }
             }
+        }
+    }
+
+    private func appearanceCard(for container: TabContainer) -> some View {
+        let id = container.id
+        return SettingsCard(header: "Appearance") {
+            SpacePreview(
+                id: id,
+                name: container.name,
+                icon: container.systemImage,
+                engine: container.engineKind,
+                color: colors.color(for: id)
+            )
+            SpaceColorPicker(spaceID: id, selection: Binding(
+                get: { colors.color(for: id) },
+                set: { colors.set($0, for: id) }
+            ))
+            .id(id)
         }
     }
 
