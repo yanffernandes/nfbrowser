@@ -28,7 +28,7 @@ extension TabManager {
             historyManager: historyManager,
             downloadManager: downloadManager,
             tabManager: self,
-            isPrivate: isPrivate
+            isPrivate: isPrivate || isPrivateWindow
         )
         modelContext.insert(newTab)
         container.tabs.append(newTab)
@@ -38,19 +38,7 @@ extension TabManager {
         newTab.lastAccessedAt = Date()
         container.lastAccessedAt = Date()
 
-        // Initialize the WebView for the new active tab
-        newTab.restoreTransientState(
-            historyManager: historyManager ?? HistoryManager(
-                modelContainer: modelContainer,
-                modelContext: modelContext
-            ),
-            downloadManager: downloadManager ?? DownloadManager(
-                modelContainer: modelContainer,
-                modelContext: modelContext
-            ),
-            tabManager: self,
-            isPrivate: isPrivate
-        )
+        restoreTabPageIfNeeded(newTab)
 
         try? modelContext.save()
         return newTab
@@ -101,25 +89,15 @@ extension TabManager {
             historyManager: historyManager,
             downloadManager: downloadManager,
             tabManager: self,
-            isPrivate: isPrivate
+            isPrivate: isPrivate || isPrivateWindow
         )
         modelContext.insert(newTab)
         container.tabs.append(newTab)
 
         if focusAfterOpening {
             activateTab(newTab)
-        }
-        if focusAfterOpening || loadSilently {
-            // Initialize the WebView for the new tab (loads in background if not focused)
-            newTab.restoreTransientState(
-                historyManager: historyManager,
-                downloadManager: downloadManager ?? DownloadManager(
-                    modelContainer: modelContainer,
-                    modelContext: modelContext
-                ),
-                tabManager: self,
-                isPrivate: isPrivate
-            )
+        } else if loadSilently {
+            restoreTabPageIfNeeded(newTab)
         }
 
         container.lastAccessedAt = Date()

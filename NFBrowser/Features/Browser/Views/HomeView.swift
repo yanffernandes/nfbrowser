@@ -2,6 +2,8 @@ import SwiftUI
 
 struct HomeView: View {
     @Environment(\.theme) var theme
+    @Environment(\.needsWindowControls) private var needsWindowControls
+    @EnvironmentObject private var appState: AppState
     @EnvironmentObject private var sidebarManager: SidebarManager
     @EnvironmentObject private var browserAgentTerminal: BrowserAgentTerminalManager
 
@@ -17,6 +19,14 @@ struct HomeView: View {
                 )
 
             HStack {
+                if needsWindowControls || sidebarManager.sidebarPosition == .secondary {
+                    WindowControls(isFullscreen: appState.isFullscreen)
+                        .padding(.leading, 14)
+                }
+                Spacer()
+            }
+            .padding(.top, 12)
+            HStack {
                 URLBarButton(
                     systemName: "sidebar.left",
                     isEnabled: true,
@@ -28,7 +38,8 @@ struct HomeView: View {
             .zIndex(3)
             .frame(maxWidth: .infinity, alignment: sidebarManager.sidebarPosition == .primary ? .leading : .trailing)
             .padding(.vertical, 10)
-            .padding(.horizontal, 4)
+            .padding(.leading, needsWindowControls && sidebarManager.sidebarPosition == .primary ? 80 : 4)
+            .padding(.trailing, sidebarManager.sidebarPosition == .secondary ? 36 : 4)
             .ignoresSafeArea(.all)
             .opacity(sidebarManager.isSidebarHidden ? 1 : 0)
 

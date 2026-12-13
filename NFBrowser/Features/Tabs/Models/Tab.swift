@@ -19,8 +19,8 @@ struct URLUpdate: Codable {
 @Model
 class Tab: ObservableObject, Identifiable {
     var id: UUID
-    var url: URL
-    var urlString: String
+    private(set) var url: URL
+    private(set) var urlString: String
     var savedURL: URL?
     var title: String
     var customTitle: String?
@@ -46,10 +46,11 @@ class Tab: ObservableObject, Identifiable {
     @Transient @Published var backgroundColor: Color = .black
     @Transient var historyManager: HistoryManager?
     @Transient var downloadManager: DownloadManager?
-    @Transient var tabManager: TabManager?
+    @Transient weak var tabManager: TabManager?
     @Transient var browserPage: BrowserPage?
     @Transient var pageDelegate: TabBrowserPageDelegate?
     @Transient @Published var isWebViewReady: Bool = false
+    @Transient var isManuallySuspended = false
     @Transient @Published var loadingProgress: Double = 10.0
     @Transient var colorUpdated = false
     @Transient var maybeIsActive = false
@@ -68,13 +69,6 @@ class Tab: ObservableObject, Identifiable {
 
     @Relationship(inverse: \TabContainer.tabs) var container: TabContainer
     @Relationship(inverse: \Folder.tabs) var folder: Folder? = nil
-
-    /// Whether this tab is considered alive (recently accessed)
-    var isAlive: Bool {
-        guard let lastAccessed = lastAccessedAt else { return false }
-        let timeout = SettingsStore.shared.tabAliveTimeout
-        return Date().timeIntervalSince(lastAccessed) < timeout
-    }
 
     init(
         id: UUID = UUID(),
@@ -113,6 +107,16 @@ class Tab: ObservableObject, Identifiable {
         self.passwordCoordinator = PasswordAutofillCoordinator(tab: self)
         self.isWebViewReady = false
         self.folder = folder
+    }
+
+    func updateURL(_ url: URL) {
+        if self.url != url {
+            self.url = url
+        }
+        let address = url.absoluteString
+        if urlString != address {
+            urlString = address
+        }
     }
 
     func syncBackgroundColorFromHex() {
@@ -183,16 +187,15 @@ class Tab: ObservableObject, Identifiable {
     }
 
     func updateHistory() {
-        if let historyManager = self.historyManager {
-            Task { @MainActor in
-                historyManager.record(
-                    title: self.title,
-                    url: self.url,
-                    faviconURL: self.favicon,
-                    faviconLocalFile: self.faviconLocalFile,
-                    container: self.container
-                )
-            }
+        guard let historyManager else { return }
+        Task { @MainActor [title, url, favicon, faviconLocalFile, container] in
+            historyManager.record(
+                title: title,
+                url: url,
+                faviconURL: favicon,
+                faviconLocalFile: faviconLocalFile,
+                container: container
+            )
         }
     }
 
@@ -237,6 +240,9 @@ class Tab: ObservableObject, Identifiable {
             passwordCoordinator = PasswordAutofillCoordinator(tab: self)
         }
 
+        let isPrivate = isPrivate || tabManager.isPrivateWindow
+        self.isPrivate = isPrivate
+        isManuallySuspended = false
         let engine = BrowserEngine.shared
         let engineKind = container.engineKind
         let profile = engine.makeProfile(engineKind: engineKind, identifier: container.id, isPrivate: isPrivate)
@@ -270,11 +276,9 @@ class Tab: ObservableObject, Identifiable {
         return ["http", "https"].contains(url.scheme?.lowercased() ?? "") ? url : savedURL
     }
 
-    func stopMedia(completed: @escaping () -> Void) {
-        guard let page = browserPage else {
-            completed()
-            return
-        }
+    func closePage() {
+        // A pin can reopen before WebKit finishes stopping playback. Only tear down the old page.
+        guard let page = detachPage() else { return }
 
         let js = """
         document.querySelectorAll('video, audio').forEach(el => {
@@ -285,14 +289,9 @@ class Tab: ObservableObject, Identifiable {
             } catch (e) {}
         });
         """
-        page.evaluateJavaScript(js) { [weak self] _, _ in
+        page.evaluateJavaScript(js) { _, _ in
             page.closeMediaPresentations {
                 page.teardown()
-                if self?.browserPage === page {
-                    self?.browserPage = nil
-                    self?.pageDelegate = nil
-                }
-                completed()
             }
         }
     }
@@ -341,11 +340,19 @@ class Tab: ObservableObject, Identifiable {
         }
     }
 
-    func destroyWebView() {
-        browserPage?.teardown()
+    private func detachPage() -> BrowserPage? {
+        let page = browserPage
+        page?.delegate = nil
         browserPage = nil
         pageDelegate = nil
         isWebViewReady = false
+        isPlayingMedia = false
+        isLoading = false
+        return page
+    }
+
+    func destroyWebView() {
+        detachPage()?.teardown()
     }
 
     func setNavigationError(_ error: Error, for url: URL?) {

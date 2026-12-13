@@ -85,7 +85,8 @@
         try {
             navigator.mediaDevices.getUserMedia({video: true, audio: true}).then(stream => {
                 window.media = 'tracks ' + stream.getTracks().length;
-                stream.getTracks().forEach(track => track.stop());
+                window.stopCapture = () => stream.getTracks().forEach(track => track.stop());
+                setTimeout(window.stopCapture, 10000);
             }, error => { window.media = error.name });
         } catch (error) {
             window.media = error.name;

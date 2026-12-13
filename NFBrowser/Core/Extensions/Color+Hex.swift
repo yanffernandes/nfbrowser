@@ -34,10 +34,13 @@ extension Color {
             return nil
         }
 
-        let r = Int(rgbColor.redComponent * 255)
-        let g = Int(rgbColor.greenComponent * 255)
-        let b = Int(rgbColor.blueComponent * 255)
-        let a = Int(rgbColor.alphaComponent * 255)
+        func byte(_ component: CGFloat) -> Int {
+            Int((min(1, max(0, component)) * 255).rounded())
+        }
+        let r = byte(rgbColor.redComponent)
+        let g = byte(rgbColor.greenComponent)
+        let b = byte(rgbColor.blueComponent)
+        let a = byte(rgbColor.alphaComponent)
 
         return includeAlpha
             ? String(format: "#%02X%02X%02X%02X", r, g, b, a)

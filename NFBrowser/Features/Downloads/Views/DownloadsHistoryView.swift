@@ -44,7 +44,7 @@ struct DownloadsHistoryView: View {
 
             Spacer()
 
-            if hasNonActiveDownloads {
+            if downloadManager.hasNonActiveDownloads {
                 Button(action: {
                     downloadManager.clearNonActiveDownloads()
                 }) {
@@ -252,12 +252,6 @@ struct DownloadsHistoryView: View {
             .padding(.horizontal, 6)
             .padding(.top, 10)
             .padding(.bottom, 4)
-    }
-
-    private var hasNonActiveDownloads: Bool {
-        downloadManager.recentDownloads.contains {
-            $0.status == .completed || $0.status == .failed || $0.status == .cancelled
-        }
     }
 
     private func dismissDownloads() {

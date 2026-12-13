@@ -142,4 +142,38 @@ struct BrowserImportTests {
         #expect(imported.tabs[0].type == .pinned)
         #expect(imported.folders.map(\.name) == ["Work"])
     }
+
+    @Test @MainActor func reimportPreservesAMovedBookmarkWithoutDuplicatingItsID() async throws {
+        let store = try ModelConfiguration.createNFBrowserContainer(isPrivate: true)
+        let context = ModelContext(store)
+        let history = HistoryManager(modelContainer: store, modelContext: context)
+        let home = TabContainer(name: "Personal")
+        context.insert(home)
+        let url = try #require(URL(string: "https://example.invalid/report"))
+        var batch = BrowserImportBatch()
+        batch.bookmarks = [.init(url: url, title: "Report", folders: ["Work"])]
+        func apply(_ batch: BrowserImportBatch) async -> Int {
+            await BrowserImportCoordinator.apply(
+                batch, sourceName: "Chrome", choice: .bookmarks, activeContainer: home,
+                modelContext: context, historyManager: history
+            ).bookmarks
+        }
+
+        let initial = await apply(batch)
+        try #require(initial == 1)
+        let bookmark = try #require(context.fetch(FetchDescriptor<Tab>()).first)
+        let originalID = bookmark.id
+        bookmark.folder = nil
+        bookmark.container = home
+        try context.save()
+
+        batch.bookmarks.append(.init(url: url, title: "Report", folders: ["Other"]))
+        let added = await apply(batch)
+        #expect(added == 1)
+        let tabs = try ModelContext(store).fetch(FetchDescriptor<Tab>())
+        #expect(tabs.count == 2)
+        #expect(tabs.filter { $0.id == originalID }.count == 1)
+        #expect(tabs.first { $0.id == originalID }?.container.id == home.id)
+        #expect(tabs.contains { $0.id != originalID && $0.folder?.name == "Other" })
+    }
 }

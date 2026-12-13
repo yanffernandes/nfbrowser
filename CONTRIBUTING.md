@@ -41,7 +41,11 @@ Look for the ZIP filename and `OK`. If verification fails, stop and download the
 | Build the app and run hosted tests | `./scripts/test.sh` |
 | Regenerate Xcode after changing files or `project.yml` | `./scripts/generate-project.sh` |
 
+For updater changes, run [the signed update checks](SECURITY.md#test-the-updater-locally) with `./scripts/test-updates.py` after the first test build. The script uses a temporary key and a local server.
+
 `./scripts/test.sh` sets `TEST_RUNNER_CFFIXED_USER_HOME` to a new temporary directory and removes it on exit. It runs `NFBrowserTests`, including the space-switching regression tests. It leaves `/Applications/NFBrowser.app` alone. To test with a fresh build cache, set `NFBROWSER_DERIVED_DATA` to an empty directory. Use `NFBROWSER_JOBS=2` on a memory-constrained Mac.
+
+The extension tests extract a local CRX fixture by default. To also download and check a live extension from the Chrome Web Store, run `TEST_RUNNER_NFBROWSER_LIVE_WEB_STORE=1 ./scripts/test.sh`.
 
 New files belong in the appropriate directory under `NFBrowser/` or `NFBrowserTests/`. The generated Xcode project is ignored. The tracked `Package.resolved` supplies the dependency graph. When updating a package, review the regenerated pins in `NFBrowser.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved` and copy the reviewed file to the repository root before running the generation script again.
 
@@ -68,6 +72,7 @@ echo "$smoke/result/report.json"
 
 ## Send a pull request
 
+- For third-party code or assets, link the source, identify the license and preserve the required notices. Include any changes in [the credits](THIRD_PARTY_NOTICES.md).
 - Describe the problem, link the issue and explain how you verified the change. Keep unrelated formatting in a separate commit.
 - Include a regression test for behavior changes. Use synthetic profiles and temporary files. For interface changes, include a short recording or screenshot with private data removed.
 - Run both checks above. A local pre-commit hook formats and lints staged Swift files. Pre-push builds the app. GitHub runs the formatting and lint job and the build and test job on macOS.

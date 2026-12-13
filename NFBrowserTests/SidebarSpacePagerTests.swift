@@ -40,6 +40,53 @@ struct SidebarSpacePagerTests {
         #expect(manager.activeContainer?.id == second.id)
     }
 
+    @Test func mouseScrollersStayOutOfTheSpacePagerDuringASwipe() async throws {
+        let first = try #require(manager.activeContainer)
+        let second = manager.createContainer(name: "Next")
+        for index in 2 ..< 8 {
+            manager.createContainer(name: "Space \(index)")
+        }
+        let start = try favorite(in: first)
+        let end = try favorite(in: second)
+        manager.activateContainer(first)
+        let window = makeWindow()
+        defer { window.close() }
+        let host = mount(sidebar(), in: window)
+        try await waitForTile(start, in: host)
+
+        let pager = try #require(find(in: host, matching: { (scroll: NSScrollView) in
+            (scroll.documentView?.frame.width ?? 0) > scroll.contentSize.width * 6
+        }))
+        pager.scrollerStyle = .legacy
+        host.layoutSubtreeIfNeeded()
+        #expect(!pager.hasHorizontalScroller)
+        try await swipe(in: host) {
+            #expect(!pager.hasHorizontalScroller)
+        }
+        try await waitForTile(end, in: host)
+        #expect(!pager.hasHorizontalScroller)
+    }
+
+    @Test func deletingTheCurrentSpaceKeepsTheSidebarOnItsSurvivingPage() async throws {
+        let first = try #require(manager.activeContainer)
+        let second = manager.createContainer(name: "Temporary")
+        let id = second.id
+        let start = try favorite(in: second)
+        let destination = try favorite(in: first)
+        let window = makeWindow()
+        defer { window.close() }
+        let host = mount(sidebar(), in: window)
+        try await waitForTile(start, in: host)
+
+        let removed = try await manager.deleteContainer(id: id) { _, _ in
+            try await self.waitForTile(destination, in: host)
+        }
+        #expect(removed)
+        try await waitForTile(destination, in: host)
+        #expect(manager.deletingSpaceIDs.isEmpty)
+        #expect(try context.fetchCount(FetchDescriptor<TabContainer>()) == 1)
+    }
+
     @Test func rapidSelectionsSurviveEmptyDataReorderingAndResize() async throws {
         let first = try #require(manager.activeContainer)
         let second = manager.createContainer(name: "Work")

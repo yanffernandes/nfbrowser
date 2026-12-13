@@ -145,6 +145,10 @@ class NFCefApp : public CefApp, public CefBrowserProcessHandler {
         // Ad-hoc signed dev builds change identity on every build, so the real
         // Keychain would prompt for "Safe Storage" access each time.
         command_line->AppendSwitch("use-mock-keychain");
+        if ([NSProcessInfo.processInfo.arguments containsObject:@"--chromium-smoke-test"]) {
+            // Provide virtual input devices without automatically granting media permission.
+            command_line->AppendSwitch("use-fake-device-for-media-stream");
+        }
 #endif
     }
 

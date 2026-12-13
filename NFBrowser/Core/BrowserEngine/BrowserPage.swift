@@ -12,6 +12,7 @@ protocol BrowserPage: AnyObject {
     var canGoBack: Bool { get }
     var canGoForward: Bool { get }
     var isLoading: Bool { get }
+    var isCapturingMedia: Bool { get }
     var estimatedProgress: Double { get }
     var lastCommittedURL: URL? { get }
     var isDownloadNavigation: Bool { get }

@@ -10,10 +10,7 @@ struct NewContainerButton: View {
 
     var body: some View {
         Button(action: {
-            dialogManager.show { id in
-                NewContainerDialog(dismiss: { dialogManager.dismiss(id: id) })
-                    .environmentObject(tabManager)
-            }
+            dialogManager.editSpace(in: tabManager)
         }) {
             HStack {
                 Image(systemName: "plus")
@@ -26,119 +23,9 @@ struct NewContainerButton: View {
             .animation(.easeInOut(duration: 0.12), value: isHovering)
         }
         .buttonStyle(TactileBarButtonStyle())
+        .help("New Space")
+        .accessibilityLabel("New Space")
         .onHover { isHovering = $0 }
-    }
-}
-
-private struct NewContainerDialog: View {
-    let dismiss: () -> Void
-
-    @State private var name = ""
-    @State private var iconSystemName = ""
-    @State private var selectedEngine: BrowserEngineKind = .webkit
-
-    @Environment(\.theme) private var theme
-    @EnvironmentObject var tabManager: TabManager
-
-    var body: some View {
-        // Outer frame
-        VStack(alignment: .leading, spacing: 0) {
-            // Inner content
-            VStack(alignment: .leading, spacing: 14) {
-                // Icon
-                OraIcons(icon: .spaceCards, size: .custom(36), color: theme.mutedForeground)
-
-                // Title
-                Text("Create a new Space")
-                    .font(.system(size: 20, weight: .semibold))
-                    .foregroundColor(theme.foreground)
-
-                // Form section
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Choose a name")
-                        .font(.system(size: 13))
-                        .foregroundColor(theme.mutedForeground)
-
-                    ContainerForm(
-                        name: $name,
-                        iconSystemName: $iconSystemName,
-                        onSubmit: createContainer
-                    )
-
-                    // Engine Selection
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("Browser Engine")
-                            .font(.system(size: 13))
-                            .foregroundColor(theme.mutedForeground)
-
-                        HStack(spacing: 8) {
-                            ForEach(BrowserEngineKind.allCases) { engine in
-                                EngineOptionButton(
-                                    engine: engine,
-                                    isSelected: selectedEngine == engine,
-                                    action: { selectedEngine = engine }
-                                )
-                            }
-                        }
-
-                        Text(selectedEngine.shortDescription)
-                            .font(.system(size: 11))
-                            .foregroundColor(theme.mutedForeground.opacity(0.85))
-                    }
-                    .padding(.top, 4)
-
-                    // Info text
-                    HStack(spacing: 4) {
-                        Image(systemName: "info.circle")
-                            .font(.system(size: 11))
-                        Text("Spaces are isolated profiles with their own history, logins, and engine data.")
-                            .font(.system(size: 11))
-                    }
-                    .foregroundColor(theme.mutedForeground)
-                    .padding(.top, 4)
-                }
-
-                Spacer()
-
-                // Buttons
-                HStack {
-                    OraButton(label: "Cancel", variant: .secondary, keyboardShortcut: "esc", action: dismiss)
-                    Spacer()
-                    OraButton(
-                        label: "Save",
-                        isDisabled: name.isEmpty,
-                        keyboardShortcut: "return",
-                        action: createContainer
-                    )
-                }
-            }
-            .frame(
-                width: ContainerConstants.UI.newContainerDialogWidth,
-                height: ContainerConstants.UI.newContainerDialogHeight
-            )
-            .padding(12)
-            .background(theme.popoverMutedBackground)
-            .cornerRadius(11)
-            .overlay {
-                ConditionallyConcentricRectangle(cornerRadius: 11)
-                    .stroke(theme.border, lineWidth: 0.5)
-            }
-        }
-        .padding(3)
-        .background(theme.popoverBackground)
-        .cornerRadius(14)
-        .shadow(color: .black.opacity(0.25), radius: 20, y: 8)
-    }
-
-    private func createContainer() {
-        guard !name.isEmpty else { return }
-        tabManager.createContainer(
-            name: name,
-            emoji: "",
-            iconSystemName: iconSystemName,
-            engine: selectedEngine
-        )
-        dismiss()
     }
 }
 

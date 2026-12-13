@@ -147,8 +147,7 @@ final class ArcSidebarMerge {
                 tab.container = space
             }
             if !tab.isWebViewReady, type == .normal || tab.savedURL != url {
-                tab.url = url
-                tab.urlString = url.absoluteString
+                tab.updateURL(url)
                 tab.title = title
             }
         } else {

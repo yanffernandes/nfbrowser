@@ -15,6 +15,7 @@ struct URLBar: View {
     @EnvironmentObject private var browserAgentTerminal: BrowserAgentTerminalManager
 
     @Environment(\.theme) private var theme
+    @Environment(\.needsWindowControls) private var needsWindowControls
 
     // Display mode state
     @State private var showCopiedAnimation = false
@@ -180,7 +181,9 @@ struct URLBar: View {
     var body: some View {
         if let tab = tabManager.activeTab {
             HStack(spacing: 4) {
-                if toolbarManager.isToolbarHidden || sidebarManager.sidebarPosition == .secondary {
+                if needsWindowControls || toolbarManager.isToolbarHidden || sidebarManager
+                    .sidebarPosition == .secondary
+                {
                     WindowControls(isFullscreen: appState.isFullscreen)
                 }
 

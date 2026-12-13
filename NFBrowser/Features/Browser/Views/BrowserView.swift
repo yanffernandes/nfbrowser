@@ -25,15 +25,7 @@ struct BrowserView: View {
 
     private static let removeShieldJS = "document.getElementById('ora-sb-shield')?.remove();"
 
-    private var clampedSidebarFraction: CGFloat {
-        min(
-            max(
-                sidebarManager.currentFraction.value,
-                FloatingSidebarOverlay.minFraction
-            ),
-            FloatingSidebarOverlay.maxFraction
-        )
-    }
+    @State private var floatingCoverage: CGFloat = 0
 
     /// Injects/removes a transparent shield div in the web page to block
     /// hover effects and cursor changes behind the floating sidebar.
@@ -41,7 +33,7 @@ struct BrowserView: View {
         guard let activeTab = tabManager.activeTab else { return }
         if visible {
             let side = sidebarManager.sidebarPosition == .primary ? "left" : "right"
-            let widthVW = clampedSidebarFraction * 100
+            let widthVW = floatingCoverage * 100
             activeTab.evaluateJavaScript(
                 """
                 var e = document.getElementById('ora-sb-shield');
@@ -92,23 +84,38 @@ struct BrowserView: View {
                 FloatingSidebarOverlay(
                     showFloatingSidebar: $showFloatingSidebar,
                     isMouseOverSidebar: $isMouseOverSidebar,
-                    sidebarFraction: sidebarManager.currentFraction,
-                    isDownloadsOpen: downloadManager.isShowingDownloadsHistory
+                    isDownloadsOpen: downloadManager.isShowingDownloadsHistory,
+                    onCoverageChange: { floatingCoverage = $0 }
                 )
             }
 
-            if toolbarManager.isToolbarHidden, sidebarManager.sidebarPosition != .primary {
-                FloatingURLBar(
-                    showFloatingURLBar: $showFloatingURLBar,
-                    isMouseOverURLBar: $isMouseOverURLBar
-                )
+            if toolbarManager.isToolbarHidden {
+                GeometryReader { geometry in
+                    let style = SidebarStyle(width: sidebarManager.width(in: geometry.size.width))
+                    if sidebarManager.sidebarPosition == .secondary || style == .icons {
+                        FloatingURLBar(
+                            showFloatingURLBar: $showFloatingURLBar,
+                            isMouseOverURLBar: $isMouseOverURLBar
+                        )
+                    }
+                }
             }
         }
         .edgesIgnoringSafeArea(.all)
         .enableInjection()
         .animation(.easeOut(duration: 0.1), value: showFloatingSidebar)
-        .onChange(of: showFloatingSidebar) { _, visible in
-            injectSidebarMouseShield(visible: visible)
+        .onChange(of: floatingCoverage) {
+            injectSidebarMouseShield(visible: floatingCoverage > 0)
+        }
+        .onChange(of: sidebarManager.sidebarPosition) {
+            if floatingCoverage > 0 {
+                injectSidebarMouseShield(visible: true)
+            }
+        }
+        .onChange(of: sidebarManager.isSidebarHidden) {
+            showFloatingSidebar = false
+            isMouseOverSidebar = false
+            floatingCoverage = 0
         }
         .onReceive(NotificationCenter.default.publisher(for: .toggleSidebar)) { _ in
             sidebarManager.toggleSidebar()
@@ -116,7 +123,9 @@ struct BrowserView: View {
         .onReceive(NotificationCenter.default.publisher(for: .toggleSidebarPosition)) { _ in
             sidebarManager.toggleSidebarPosition()
         }
-        .onReceive(NotificationCenter.default.publisher(for: .toggleHistory)) { _ in
+        .onReceive(NotificationCenter.default.publisher(for: .toggleHistory)) { notification in
+            guard let targetWindow = notification.object as? NSWindow,
+                  targetWindow === window else { return }
             appState.showHistory.toggle()
         }
         .onReceive(NotificationCenter.default.publisher(for: .toggleAgentTerminal)) { notification in
@@ -134,11 +143,9 @@ struct BrowserView: View {
             }
         }
         .onChange(of: tabManager.activeTab) { oldTab, newTab in
-            if showFloatingSidebar {
-                DispatchQueue.main.async {
-                    oldTab?.evaluateJavaScript(Self.removeShieldJS)
-                    injectSidebarMouseShield(visible: true)
-                }
+            if floatingCoverage > 0 {
+                oldTab?.evaluateJavaScript(Self.removeShieldJS)
+                injectSidebarMouseShield(visible: true)
             }
             if let tab = newTab, !tab.isWebViewReady {
                 tab.restoreTransientState(

@@ -5,10 +5,34 @@ struct CrossEngineSplitView: View {
     @ObservedObject var tab: Tab
     let onCaptureScreenshot: () -> Void
 
-    @State private var webkitWebView: WKWebView?
-    @State private var chromiumView: NFChromiumBrowserView?
-    @State private var webkitURL: URL?
-    @State private var chromiumURL: URL?
+    var body: some View {
+        let qaState = tab.qaState
+        let preview = QAPreviewContext(tab: tab, qaState: qaState)
+        CrossEngineSplitContent(tab: tab, qaState: qaState, preview: preview, onCaptureScreenshot: onCaptureScreenshot)
+            .id(preview)
+    }
+}
+
+private struct CrossEngineSplitContent: View {
+    @ObservedObject var tab: Tab
+    @ObservedObject var qaState: QAModeState
+    let preview: QAPreviewContext
+    let onCaptureScreenshot: () -> Void
+
+    @State private var followedURL: URL?
+    @State private var reloadTrigger: UUID?
+    @State private var syncBridge: DeviceSyncBridge
+
+    init(tab: Tab, qaState: QAModeState, preview: QAPreviewContext, onCaptureScreenshot: @escaping () -> Void) {
+        self.tab = tab
+        self.qaState = qaState
+        self.preview = preview
+        self.onCaptureScreenshot = onCaptureScreenshot
+        _syncBridge = State(initialValue: DeviceSyncBridge { [weak qaState] in
+            guard let qaState else { return false }
+            return qaState.isCrossEngineActive && qaState.isSyncEnabled
+        })
+    }
 
     var body: some View {
         ZStack(alignment: .top) {
@@ -48,13 +72,11 @@ struct CrossEngineSplitView: View {
             }
         }
         .onAppear {
-            webkitURL = tab.url
-            chromiumURL = tab.url
+            followedURL = tab.url
         }
         .onChange(of: tab.url) { _, newURL in
-            if tab.qaState.isSyncEnabled {
-                webkitURL = newURL
-                chromiumURL = newURL
+            if qaState.isSyncEnabled {
+                followedURL = newURL
             }
         }
     }
@@ -78,19 +100,19 @@ struct CrossEngineSplitView: View {
             // Sync Toggle
             Button {
                 withAnimation(.spring(response: 0.25, dampingFraction: 0.85)) {
-                    tab.qaState.isSyncEnabled.toggle()
+                    qaState.isSyncEnabled.toggle()
                 }
             } label: {
                 HStack(spacing: 5) {
-                    Image(systemName: tab.qaState.isSyncEnabled ? "link" : "link.slash")
+                    Image(systemName: qaState.isSyncEnabled ? "link" : "link.slash")
                         .font(.system(size: 11))
-                    Text(tab.qaState.isSyncEnabled ? "Sync: ON" : "Sync: OFF")
+                    Text(qaState.isSyncEnabled ? "Sync: ON" : "Sync: OFF")
                         .font(.system(size: 11, weight: .medium))
                 }
-                .foregroundColor(tab.qaState.isSyncEnabled ? Color.accentColor : .white.opacity(0.6))
+                .foregroundColor(qaState.isSyncEnabled ? Color.accentColor : .white.opacity(0.6))
                 .padding(.horizontal, 8)
                 .padding(.vertical, 4)
-                .background(tab.qaState.isSyncEnabled ? Color.accentColor.opacity(0.15) : Color.white.opacity(0.08))
+                .background(qaState.isSyncEnabled ? Color.accentColor.opacity(0.15) : Color.white.opacity(0.08))
                 .clipShape(Capsule())
             }
             .buttonStyle(PlainButtonStyle())
@@ -98,8 +120,7 @@ struct CrossEngineSplitView: View {
 
             // Reload Both
             Button {
-                webkitWebView?.reload()
-                chromiumView?.reload()
+                reloadTrigger = UUID()
             } label: {
                 Image(systemName: "arrow.clockwise")
                     .font(.system(size: 12))
@@ -124,7 +145,7 @@ struct CrossEngineSplitView: View {
             // Close
             Button {
                 withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) {
-                    tab.qaState.toggleCrossEngine()
+                    qaState.toggleCrossEngine()
                 }
             } label: {
                 Image(systemName: "xmark")
@@ -172,13 +193,13 @@ struct CrossEngineSplitView: View {
             .padding(.horizontal, 8)
             .padding(.vertical, 4)
 
-            // Engine view: each pane runs its real engine on the Space's own profile.
             Group {
+                let url = followedURL ?? tab.currentPageURL ?? tab.url
                 switch engineKind {
                 case .webkit:
-                    WebKitEngineHost(url: paneURL(for: .webkit), spaceID: tab.container.id) { webkitWebView = $0 }
+                    WebKitEngineHost(url: url, preview: preview, syncBridge: syncBridge, reloadTrigger: reloadTrigger)
                 case .chromium:
-                    ChromiumEngineHost(url: paneURL(for: .chromium), spaceID: tab.container.id) { chromiumView = $0 }
+                    ChromiumEngineHost(url: url, preview: preview, syncBridge: syncBridge, reloadTrigger: reloadTrigger)
                 }
             }
             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
@@ -190,22 +211,22 @@ struct CrossEngineSplitView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
-
-    private func paneURL(for engineKind: BrowserEngineKind) -> URL {
-        let followed = engineKind == .webkit ? webkitURL : chromiumURL
-        return followed ?? tab.currentPageURL ?? tab.url
-    }
 }
 
-/// WebKit pane: a WKWebView on the Space's WebKit store, mirrored with the Chromium pane.
 private struct WebKitEngineHost: NSViewRepresentable {
     let url: URL
-    let spaceID: UUID
-    let onWebViewCreated: (WKWebView) -> Void
+    let preview: QAPreviewContext
+    let syncBridge: DeviceSyncBridge
+    let reloadTrigger: UUID?
 
     final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
-        let id = UUID()
+        let syncBridge: DeviceSyncBridge
         var loadedURL: URL?
+        var lastReloadTrigger: UUID?
+
+        init(syncBridge: DeviceSyncBridge) {
+            self.syncBridge = syncBridge
+        }
 
         func webView(
             _ webView: WKWebView,
@@ -221,19 +242,16 @@ private struct WebKitEngineHost: NSViewRepresentable {
     }
 
     func makeCoordinator() -> Coordinator {
-        Coordinator()
+        Coordinator(syncBridge: syncBridge)
     }
 
     func makeNSView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
-        let profile = BrowserEngine.shared.makeProfile(engineKind: .webkit, identifier: spaceID, isPrivate: false)
+        let profile = BrowserEngine.shared.makeProfile(
+            engineKind: .webkit, identifier: preview.spaceID, isPrivate: preview.isPrivate
+        )
         config.websiteDataStore = profile.dataStore
-        config.userContentController.add(DeviceSyncBridge.shared, name: DeviceSyncBridge.messageName)
-        config.userContentController.addUserScript(WKUserScript(
-            source: DeviceSyncBridge.injectionScript,
-            injectionTime: .atDocumentEnd,
-            forMainFrameOnly: false
-        ))
+        context.coordinator.syncBridge.install(in: config.userContentController)
 
         let webView = WKWebView(frame: .zero, configuration: config)
         webView.navigationDelegate = context.coordinator
@@ -241,45 +259,56 @@ private struct WebKitEngineHost: NSViewRepresentable {
         webView.customUserAgent = BrowserPageConfiguration
             .oraDefault(engineKind: .webkit, userScripts: [], privacySettings: .init())
             .userAgent
-        webView.load(URLRequest(url: url))
         context.coordinator.loadedURL = url
-
-        DeviceSyncBridge.shared.register(id: context.coordinator.id, peer: webView)
-        DispatchQueue.main.async {
-            onWebViewCreated(webView)
-        }
+        context.coordinator.lastReloadTrigger = reloadTrigger
+        context.coordinator.syncBridge.register(webView)
+        webView.load(URLRequest(url: url))
         return webView
     }
 
     func updateNSView(_ webView: WKWebView, context: Context) {
-        guard context.coordinator.loadedURL != url else { return }
-        context.coordinator.loadedURL = url
-        webView.load(URLRequest(url: url))
+        let coordinator = context.coordinator
+        let shouldReload = coordinator.lastReloadTrigger != reloadTrigger
+        coordinator.lastReloadTrigger = reloadTrigger
+        if coordinator.loadedURL != url {
+            coordinator.loadedURL = url
+            webView.load(URLRequest(url: url))
+        } else if shouldReload {
+            webView.reload()
+        }
     }
 
     static func dismantleNSView(_ webView: WKWebView, coordinator: Coordinator) {
-        DeviceSyncBridge.shared.unregister(id: coordinator.id)
-        webView.stopLoading()
+        coordinator.syncBridge.unregister(webView)
+        webView.navigationDelegate = nil
+        webView.uiDelegate = nil
         webView.configuration.userContentController.removeScriptMessageHandler(forName: DeviceSyncBridge.messageName)
+        webView.stopLoading()
     }
 }
 
 /// Chromium pane: a real Chromium browser on the Space's Chromium profile.
 private struct ChromiumEngineHost: NSViewRepresentable {
     let url: URL
-    let spaceID: UUID
-    let onViewCreated: (NFChromiumBrowserView) -> Void
+    let preview: QAPreviewContext
+    let syncBridge: DeviceSyncBridge
+    let reloadTrigger: UUID?
 
     final class Coordinator: NSObject, NFChromiumBrowserViewDelegate {
-        let id = UUID()
+        let syncBridge: DeviceSyncBridge
         var loadedURL: URL?
+        var lastReloadTrigger: UUID?
+
+        init(syncBridge: DeviceSyncBridge) {
+            self.syncBridge = syncBridge
+        }
 
         func chromiumBrowserView(
             _ view: NFChromiumBrowserView,
             didReceiveDevToolsEvent method: String,
             params: [String: Any]
         ) {
-            DeviceSyncBridge.shared.handleChromiumEvent(method: method, params: params, from: view)
+            syncBridge.handleChromiumEvent(method: method, params: params, from: view)
         }
 
         /// Links that would open a tab stay in the pane, as in the WebKit pane.
@@ -294,34 +323,39 @@ private struct ChromiumEngineHost: NSViewRepresentable {
     }
 
     func makeCoordinator() -> Coordinator {
-        Coordinator()
+        Coordinator(syncBridge: syncBridge)
     }
 
     func makeNSView(context: Context) -> NFChromiumBrowserView {
         let view = NFChromiumBrowserView.makePane(
-            profileIdentifier: spaceID.uuidString,
-            persistent: true,
+            profileIdentifier: preview.spaceID.uuidString,
+            persistent: !preview.isPrivate,
             url: url,
             setup: DeviceSyncBridge.chromiumSetup
         )
         view.delegate = context.coordinator
         view.observedDevToolsEvents = ["Runtime.bindingCalled"]
         context.coordinator.loadedURL = url
-        DeviceSyncBridge.shared.register(id: context.coordinator.id, peer: view)
-        DispatchQueue.main.async {
-            onViewCreated(view)
-        }
+        context.coordinator.lastReloadTrigger = reloadTrigger
+        context.coordinator.syncBridge.register(view)
         return view
     }
 
     func updateNSView(_ view: NFChromiumBrowserView, context: Context) {
-        guard context.coordinator.loadedURL != url else { return }
-        context.coordinator.loadedURL = url
-        view.load(url)
+        let coordinator = context.coordinator
+        let shouldReload = coordinator.lastReloadTrigger != reloadTrigger
+        coordinator.lastReloadTrigger = reloadTrigger
+        if coordinator.loadedURL != url {
+            coordinator.loadedURL = url
+            view.load(url)
+        } else if shouldReload {
+            view.reload()
+        }
     }
 
     static func dismantleNSView(_ view: NFChromiumBrowserView, coordinator: Coordinator) {
-        DeviceSyncBridge.shared.unregister(id: coordinator.id)
+        coordinator.syncBridge.unregister(view)
+        view.delegate = nil
         view.closeBrowser()
     }
 }

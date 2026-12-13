@@ -164,6 +164,7 @@ class HistoryManager: ObservableObject {
     }
 
     func deleteItem(_ item: History) {
+        TabManager.forgetClosedTabs(in: modelContainer, spaceID: item.container?.id, urlString: item.urlString)
         modelContext.delete(item)
         try? modelContext.save()
         historyRevision += 1
@@ -183,6 +184,7 @@ class HistoryManager: ObservableObject {
             }
 
             try modelContext.save()
+            TabManager.forgetClosedTabs(in: modelContainer, spaceID: containerId)
             historyRevision += 1
         } catch {
             logger.error("Failed to clear history for container \(container.id): \(error.localizedDescription)")
@@ -197,6 +199,7 @@ class HistoryManager: ObservableObject {
                 modelContext.delete(history)
             }
             try modelContext.save()
+            TabManager.forgetClosedTabs(in: modelContainer)
             historyRevision += 1
         } catch {
             logger.error("Failed to clear all history: \(error.localizedDescription)")

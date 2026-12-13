@@ -17,14 +17,12 @@ struct NFBrowserRoot: View {
 
     init(isPrivate: Bool = false) {
         self.isPrivate = isPrivate
-        _profile = StateObject(wrappedValue: BrowserProfile {
-            try ModelConfiguration.createNFBrowserContainer(isPrivate: isPrivate)
-        })
+        _profile = StateObject(wrappedValue: BrowserProfile.forWindow(isPrivate: isPrivate))
     }
 
     var body: some View {
-        if let container = profile.container {
-            BrowserSessionView(container: container, isPrivate: isPrivate)
+        if let container = profile.container, let downloads = profile.downloads {
+            BrowserSessionView(container: container, downloads: downloads, isPrivate: isPrivate)
         } else {
             ContentUnavailableView {
                 Label("Couldn’t open this browser profile", systemImage: "externaldrive.badge.exclamationmark")
@@ -42,7 +40,16 @@ struct NFBrowserRoot: View {
 /// A failed open can be transient. Never remove a store or open a blank profile as a side effect.
 @MainActor
 final class BrowserProfile: ObservableObject {
+    /// Share the persistent store across windows, while keeping each window's own ModelContext.
+    static let regular = BrowserProfile { try ModelConfiguration.createNFBrowserContainer() }
+
+    static func forWindow(isPrivate: Bool) -> BrowserProfile {
+        guard isPrivate else { return regular }
+        return BrowserProfile { try ModelConfiguration.createNFBrowserContainer(isPrivate: true) }
+    }
+
     @Published private(set) var container: ModelContainer?
+    private(set) var downloads: DownloadProfile?
     private let load: () throws -> ModelContainer
 
     init(load: @escaping () throws -> ModelContainer) {
@@ -51,15 +58,15 @@ final class BrowserProfile: ObservableObject {
     }
 
     func open() {
-        guard container == nil else { return }
-        container = try? load()
+        guard container == nil, let opened = try? load() else { return }
+        downloads = DownloadProfile.shared(for: opened)
+        container = opened
     }
 }
 
 private struct BrowserSessionView: View {
     @StateObject private var appState = AppState()
     @StateObject private var keyModifierListener = KeyModifierListener()
-    @StateObject private var updateService = UpdateService()
     @StateObject private var mediaController: MediaController
     @StateObject private var tabManager: TabManager
     @StateObject private var historyManager: HistoryManager
@@ -76,15 +83,13 @@ private struct BrowserSessionView: View {
 
     let tabContext: ModelContext
     let historyContext: ModelContext
-    let downloadContext: ModelContext
     @State private var window: NSWindow?
 
-    init(container: ModelContainer, isPrivate: Bool) {
+    init(container: ModelContainer, downloads: DownloadProfile, isPrivate: Bool) {
         _privacyMode = StateObject(wrappedValue: PrivacyMode(isPrivate: isPrivate))
 
         let modelContext = ModelContext(container)
         self.tabContext = modelContext
-        self.downloadContext = modelContext
         self.historyContext = modelContext
         let historyManagerObj = StateObject(
             wrappedValue: HistoryManager(
@@ -101,20 +106,21 @@ private struct BrowserSessionView: View {
             wrappedValue: TabManager(
                 modelContainer: container,
                 modelContext: modelContext,
-                mediaController: media
+                mediaController: media,
+                isPrivateWindow: isPrivate
             )
         )
 
-        _downloadManager = StateObject(
-            wrappedValue: DownloadManager(
-                modelContainer: container,
-                modelContext: modelContext
-            )
-        )
+        _downloadManager = StateObject(wrappedValue: DownloadManager(profile: downloads))
     }
 
     var body: some View {
         BrowserView()
+            .overlay(alignment: .bottomTrailing) {
+                if !welcomeGate.isPresented, !appState.showLauncher, !appState.isFloatingTabSwitchVisible {
+                    UpdateCardHost(browser: true, isPrivate: privacyMode.isPrivate)
+                }
+            }
             .background(WindowReader(window: $window))
             .background(
                 WindowAccessor(
@@ -127,13 +133,13 @@ private struct BrowserSessionView: View {
             .environment(\.window, window)
             .environmentObject(appState)
             .environmentObject(tabManager)
+            .focusedSceneObject(tabManager)
             .environmentObject(historyManager)
             .environmentObject(mediaController)
             .environmentObject(keyModifierListener)
             .environmentObject(CustomKeyboardShortcutManager.shared)
             .environmentObject(AppearanceManager.shared)
             .environmentObject(downloadManager)
-            .environmentObject(updateService)
             .environmentObject(privacyMode)
             .environmentObject(sidebarManager)
             .environmentObject(toolbarManager)
@@ -144,7 +150,6 @@ private struct BrowserSessionView: View {
             .dialogs(manager: dialogManager)
             .modelContext(tabContext)
             .modelContext(historyContext)
-            .modelContext(downloadContext)
             .overlay {
                 if !privacyMode.isPrivate, welcomeGate.isPresented {
                     WelcomeView(
@@ -174,14 +179,23 @@ private struct BrowserSessionView: View {
             .withTheme()
             .enableInjection()
             .onChange(of: window, initial: true) { previous, current in
+                keyModifierListener.window = current
                 if let previous {
                     BrowserWindowRegistry.shared.unregister(previous)
                 }
                 if let current {
-                    BrowserWindowRegistry.shared.register(dialogManager, for: current)
+                    BrowserWindowRegistry.shared.register(
+                        dialogManager, for: current,
+                        session: UpdateSession(
+                            tabs: tabManager,
+                            agent: browserAgentTerminal,
+                            isPrivate: privacyMode.isPrivate
+                        )
+                    )
                 }
             }
             .onDisappear {
+                keyModifierListener.stop()
                 if let window {
                     BrowserWindowRegistry.shared.unregister(window)
                 }
@@ -193,6 +207,7 @@ private struct BrowserSessionView: View {
                 }
             }
             .onAppear {
+                keyModifierListener.start(in: window)
                 downloadManager.toastManager = toastManager
                 tabManager.historyManager = historyManager
                 tabManager.downloadManager = downloadManager
@@ -247,12 +262,7 @@ private struct BrowserSessionView: View {
                     return false
                 }
 
-                if SettingsStore.shared.autoUpdateEnabled {
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
-                        updateService.checkForUpdatesInBackground()
-                    }
-                }
-                NotificationCenter.default.addObserver(forName: .showLauncher, object: nil, queue: .main) { note in
+                keyModifierListener.observe(.showLauncher) { note in
                     Task { @MainActor in
                         guard note.object as? NSWindow === window ?? NSApp.keyWindow else { return }
                         if tabManager.activeTab != nil {
@@ -260,21 +270,13 @@ private struct BrowserSessionView: View {
                         }
                     }
                 }
-                NotificationCenter.default.addObserver(forName: .closeActiveTab, object: nil, queue: .main) { note in
+                keyModifierListener.observe(.closeActiveTab) { note in
                     Task { @MainActor in
                         guard note.object as? NSWindow === window ?? NSApp.keyWindow else { return }
                         tabManager.closeActiveTab()
                     }
                 }
-                NotificationCenter.default.addObserver(forName: .restoreLastTab, object: nil, queue: .main) { note in
-                    Task { @MainActor in
-                        if let source = note.object as? NSWindow {
-                            guard source === window ?? NSApp.keyWindow else { return }
-                        }
-                        tabManager.restoreLastTab()
-                    }
-                }
-                NotificationCenter.default.addObserver(forName: .toggleSplitView, object: nil, queue: .main) { note in
+                keyModifierListener.observe(.toggleSplitView) { note in
                     Task { @MainActor in
                         if let source = note.object as? NSWindow {
                             guard source === window ?? NSApp.keyWindow else { return }
@@ -284,35 +286,33 @@ private struct BrowserSessionView: View {
                         }
                     }
                 }
-                NotificationCenter.default
-                    .addObserver(forName: .toggleResponsiveViewport, object: nil, queue: .main) { note in
-                        Task { @MainActor in
-                            if let source = note.object as? NSWindow {
-                                guard source === window ?? NSApp.keyWindow else { return }
-                            }
-                            guard let tab = tabManager.activeTab else { return }
-                            withAnimation(InterfaceMotion.standard) {
-                                if tab.qaState.activePreset == .default {
-                                    tab.qaState.selectPreset(.mobileM)
-                                } else {
-                                    tab.qaState.selectPreset(.default)
-                                }
+                keyModifierListener.observe(.toggleResponsiveViewport) { note in
+                    Task { @MainActor in
+                        if let source = note.object as? NSWindow {
+                            guard source === window ?? NSApp.keyWindow else { return }
+                        }
+                        guard let tab = tabManager.activeTab else { return }
+                        withAnimation(InterfaceMotion.standard) {
+                            if tab.qaState.activePreset == .default {
+                                tab.qaState.selectPreset(.mobileM)
+                            } else {
+                                tab.qaState.selectPreset(.default)
                             }
                         }
                     }
-                NotificationCenter.default
-                    .addObserver(forName: .toggleMultiDeviceGrid, object: nil, queue: .main) { note in
-                        Task { @MainActor in
-                            if let source = note.object as? NSWindow {
-                                guard source === window ?? NSApp.keyWindow else { return }
-                            }
-                            guard let tab = tabManager.activeTab else { return }
-                            withAnimation(InterfaceMotion.standard) {
-                                tab.qaState.toggleMultiDevice()
-                            }
+                }
+                keyModifierListener.observe(.toggleMultiDeviceGrid) { note in
+                    Task { @MainActor in
+                        if let source = note.object as? NSWindow {
+                            guard source === window ?? NSApp.keyWindow else { return }
+                        }
+                        guard let tab = tabManager.activeTab else { return }
+                        withAnimation(InterfaceMotion.standard) {
+                            tab.qaState.toggleMultiDevice()
                         }
                     }
-                NotificationCenter.default.addObserver(forName: .toggleCrossEngine, object: nil, queue: .main) { note in
+                }
+                keyModifierListener.observe(.toggleCrossEngine) { note in
                     Task { @MainActor in
                         if let source = note.object as? NSWindow {
                             guard source === window ?? NSApp.keyWindow else { return }
@@ -323,29 +323,28 @@ private struct BrowserSessionView: View {
                         }
                     }
                 }
-                NotificationCenter.default
-                    .addObserver(forName: .captureQAScreenshot, object: nil, queue: .main) { note in
-                        Task { @MainActor in
-                            if let source = note.object as? NSWindow {
-                                guard source === window ?? NSApp.keyWindow else { return }
+                keyModifierListener.observe(.captureQAScreenshot) { note in
+                    Task { @MainActor in
+                        if let source = note.object as? NSWindow {
+                            guard source === window ?? NSApp.keyWindow else { return }
+                        }
+                        guard let page = tabManager.activeTab?.browserPage else { return }
+                        do {
+                            let savedURL = try await FullPageScreenshotService.shared.captureScreenshot(
+                                from: page,
+                                copyToClipboard: true
+                            )
+                            if savedURL != nil {
+                                toastManager.show("Screenshot saved & copied", icon: .system("camera"))
                             }
-                            guard let page = tabManager.activeTab?.browserPage else { return }
-                            do {
-                                let savedURL = try await FullPageScreenshotService.shared.captureScreenshot(
-                                    from: page,
-                                    copyToClipboard: true
-                                )
-                                if savedURL != nil {
-                                    toastManager.show("Screenshot saved & copied", icon: .system("camera"))
-                                }
-                            } catch {
-                                toastManager.show(
-                                    "Failed to capture screenshot",
-                                    icon: .system("exclamationmark.triangle")
-                                )
-                            }
+                        } catch {
+                            toastManager.show(
+                                "Failed to capture screenshot",
+                                icon: .system("exclamationmark.triangle")
+                            )
                         }
                     }
+                }
                 keyModifierListener.registerKeyDownHandler { event in
                     // Esc exits QA mode if active
                     if event.keyCode == 53 {
@@ -362,25 +361,9 @@ private struct BrowserSessionView: View {
                         }
                     }
 
-                    let chars = event.charactersIgnoringModifiers?.lowercased()
-                    guard chars == "z" else { return false }
-
-                    let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-                    let isCommandZ = flags == [.command]
-                    let isControlZ = flags == [.control]
-
-                    if isCommandZ || isControlZ {
-                        if let responder = NSApp.keyWindow?.firstResponder,
-                           responder is NSTextView || responder is NSTextField
-                        {
-                            return false
-                        }
-                        tabManager.restoreLastTab()
-                        return true
-                    }
                     return false
                 }
-                NotificationCenter.default.addObserver(forName: .findInPage, object: nil, queue: .main) { note in
+                keyModifierListener.observe(.findInPage) { note in
                     Task { @MainActor in
                         guard note.object as? NSWindow === window ?? NSApp.keyWindow else { return }
                         if let activeTab = tabManager.activeTab {
@@ -388,35 +371,35 @@ private struct BrowserSessionView: View {
                         }
                     }
                 }
-                NotificationCenter.default.addObserver(forName: .toggleFullURL, object: nil, queue: .main) { note in
+                keyModifierListener.observe(.toggleFullURL) { note in
                     guard note.object as? NSWindow === window ?? NSApp.keyWindow else { return }
                     toolbarManager.showFullURL.toggle()
                 }
-                NotificationCenter.default.addObserver(forName: .toggleToolbar, object: nil, queue: .main) { note in
+                keyModifierListener.observe(.toggleToolbar) { note in
                     guard note.object as? NSWindow === window ?? NSApp.keyWindow else { return }
                     withAnimation(InterfaceMotion.standard) {
                         toolbarManager.isToolbarHidden.toggle()
                     }
                 }
-                NotificationCenter.default.addObserver(forName: .reloadPage, object: nil, queue: .main) { note in
+                keyModifierListener.observe(.reloadPage) { note in
                     Task { @MainActor in
                         guard note.object as? NSWindow === window ?? NSApp.keyWindow else { return }
                         tabManager.activeTab?.reload()
                     }
                 }
-                NotificationCenter.default.addObserver(forName: .goBack, object: nil, queue: .main) { note in
+                keyModifierListener.observe(.goBack) { note in
                     Task { @MainActor in
                         guard note.object as? NSWindow === window ?? NSApp.keyWindow else { return }
                         tabManager.activeTab?.goBack()
                     }
                 }
-                NotificationCenter.default.addObserver(forName: .goForward, object: nil, queue: .main) { note in
+                keyModifierListener.observe(.goForward) { note in
                     Task { @MainActor in
                         guard note.object as? NSWindow === window ?? NSApp.keyWindow else { return }
                         tabManager.activeTab?.goForward()
                     }
                 }
-                NotificationCenter.default.addObserver(forName: .togglePinTab, object: nil, queue: .main) { note in
+                keyModifierListener.observe(.togglePinTab) { note in
                     Task { @MainActor in
                         guard note.object as? NSWindow === window ?? NSApp.keyWindow else { return }
                         if let tab = tabManager.activeTab {
@@ -424,21 +407,21 @@ private struct BrowserSessionView: View {
                         }
                     }
                 }
-                NotificationCenter.default.addObserver(forName: .renameActiveTab, object: nil, queue: .main) { note in
+                keyModifierListener.observe(.renameActiveTab) { note in
                     Task { @MainActor in
                         guard note.object as? NSWindow === window ?? NSApp.keyWindow else { return }
                         tabManager.activeTab?.promptRename()
                     }
                 }
-                NotificationCenter.default.addObserver(forName: .nextTab, object: nil, queue: .main) { note in
+                keyModifierListener.observe(.nextTab) { note in
                     guard note.object as? NSWindow === window ?? NSApp.keyWindow else { return }
                     appState.isFloatingTabSwitchVisible = true
                 }
-                NotificationCenter.default.addObserver(forName: .previousTab, object: nil, queue: .main) { note in
+                keyModifierListener.observe(.previousTab) { note in
                     guard note.object as? NSWindow === window ?? NSApp.keyWindow else { return }
                     appState.isFloatingTabSwitchVisible = true
                 }
-                NotificationCenter.default.addObserver(forName: .setAppearance, object: nil, queue: .main) { note in
+                keyModifierListener.observe(.setAppearance) { note in
                     guard note.object as? NSWindow === window ?? NSApp.keyWindow else { return }
                     if let raw = note.userInfo?["appearance"] as? String,
                        let mode = AppAppearance(rawValue: raw)
@@ -446,11 +429,7 @@ private struct BrowserSessionView: View {
                         AppearanceManager.shared.appearance = mode
                     }
                 }
-                NotificationCenter.default.addObserver(forName: .checkForUpdates, object: nil, queue: .main) { note in
-                    guard note.object as? NSWindow === window ?? NSApp.keyWindow else { return }
-                    updateService.checkForUpdates()
-                }
-                NotificationCenter.default.addObserver(forName: .selectTabAtIndex, object: nil, queue: .main) { note in
+                keyModifierListener.observe(.selectTabAtIndex) { note in
                     Task { @MainActor in
                         guard note.object as? NSWindow === window ?? NSApp.keyWindow else { return }
                         if let index = note.userInfo?["index"] as? Int {
@@ -458,7 +437,7 @@ private struct BrowserSessionView: View {
                         }
                     }
                 }
-                NotificationCenter.default.addObserver(forName: .openURL, object: nil, queue: .main) { note in
+                keyModifierListener.observe(.openURL) { note in
                     Task { @MainActor in
                         let targetWindow = window ?? NSApp.keyWindow
                         if let sender = note.object as? NSWindow {
@@ -477,58 +456,55 @@ private struct BrowserSessionView: View {
                     }
                 }
 
-                NotificationCenter.default
-                    .addObserver(forName: .spacePrivacySettingsChanged, object: nil, queue: .main) { note in
-                        Task { @MainActor in
-                            guard let containerId = note.userInfo?["containerId"] as? UUID else { return }
-                            tabManager.refreshPrivacySettings(for: containerId)
-                        }
+                keyModifierListener.observe(.spacePrivacySettingsChanged) { note in
+                    Task { @MainActor in
+                        guard let containerId = note.userInfo?["containerId"] as? UUID else { return }
+                        tabManager.refreshPrivacySettings(for: containerId)
                     }
+                }
 
                 // Clear cache and reload
-                NotificationCenter.default
-                    .addObserver(forName: .clearCacheAndReload, object: nil, queue: .main) { note in
-                        Task { @MainActor in
-                            guard note.object as? NSWindow === window ?? NSApp.keyWindow else { return }
-                            if let activeTab = tabManager.activeTab {
-                                let host = activeTab.url.host ?? ""
-                                let domain = host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
-                                PrivacyService
-                                    .clearCacheForHost(
-                                        for: domain,
-                                        container: activeTab.container
-                                    ) { [weak toastManager] in
-                                        DispatchQueue.main.async {
-                                            activeTab.reload()
-                                            toastManager?.show("Cache cleared for \(domain)", icon: .system("trash"))
-                                        }
+                keyModifierListener.observe(.clearCacheAndReload) { note in
+                    Task { @MainActor in
+                        guard note.object as? NSWindow === window ?? NSApp.keyWindow else { return }
+                        if let activeTab = tabManager.activeTab {
+                            let host = activeTab.url.host ?? ""
+                            let domain = host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
+                            PrivacyService
+                                .clearCacheForHost(
+                                    for: domain,
+                                    container: activeTab.container
+                                ) { [weak toastManager] in
+                                    DispatchQueue.main.async {
+                                        activeTab.reload()
+                                        toastManager?.show("Cache cleared for \(domain)", icon: .system("trash"))
                                     }
-                            }
+                                }
                         }
                     }
+                }
 
                 // Clear cookies and reload
-                NotificationCenter.default
-                    .addObserver(forName: .clearCookiesAndReload, object: nil, queue: .main) { note in
-                        Task { @MainActor in
-                            guard note.object as? NSWindow === window ?? NSApp.keyWindow else { return }
+                keyModifierListener.observe(.clearCookiesAndReload) { note in
+                    Task { @MainActor in
+                        guard note.object as? NSWindow === window ?? NSApp.keyWindow else { return }
 
-                            if let activeTab = tabManager.activeTab {
-                                let host = activeTab.url.host ?? ""
-                                let domain = host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
-                                PrivacyService
-                                    .clearCookiesForHost(
-                                        for: host,
-                                        container: activeTab.container
-                                    ) { [weak toastManager] in
-                                        DispatchQueue.main.async {
-                                            activeTab.reload()
-                                            toastManager?.show("Cookies cleared for \(domain)", icon: .system("trash"))
-                                        }
+                        if let activeTab = tabManager.activeTab {
+                            let host = activeTab.url.host ?? ""
+                            let domain = host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
+                            PrivacyService
+                                .clearCookiesForHost(
+                                    for: host,
+                                    container: activeTab.container
+                                ) { [weak toastManager] in
+                                    DispatchQueue.main.async {
+                                        activeTab.reload()
+                                        toastManager?.show("Cookies cleared for \(domain)", icon: .system("trash"))
                                     }
-                            }
+                                }
                         }
                     }
+                }
             }
     }
 }

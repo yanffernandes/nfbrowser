@@ -131,7 +131,7 @@ struct HistoryOverlayView: View {
             isPresented: $showClearConfirmation,
             titleVisibility: .visible
         ) {
-            if let container = tabManager.activeContainer, selectedContainerId != nil {
+            if let selectedContainerId, let container = containers.first(where: { $0.id == selectedContainerId }) {
                 Button("Clear History for “\(container.name)”", role: .destructive) {
                     historyManager.clearContainerHistory(container)
                 }
@@ -141,7 +141,7 @@ struct HistoryOverlayView: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("This will remove visited page records from your browsing history.")
+            Text("This will remove visited pages and recently closed tabs for the selected scope.")
         }
     }
 

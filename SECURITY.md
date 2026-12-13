@@ -12,7 +12,15 @@ This document covers the repository-specific security expectations for NF Browse
 
 ## Updates
 
-Automatic updates are disabled in NF Browser. Do not restore the upstream Ora appcast or signing key. NF Browser needs its own update feed and signing key before updates can be enabled.
+**NF Browser → Check for Updates…** checks the stable GitHub Releases feed. In **Settings → General**, users can opt into background checks from regular windows. These checks contact GitHub at most twice a day, send no browser history or account data and leave Sparkle's system profiling off. The app asks before downloading. After verification, the user can restart immediately or allow the prepared update to install on quit.
+
+The source preview works without credentials. Builds without the NF Browser public key check for a published feed and compare the latest stable GitHub release tag with the installed version. The card can only link to that release for a manual update. It cannot download or install a package. Do not use another project's update key or feed.
+
+Release builds use the [signed Sparkle appcast](https://sparkle-project.org/documentation/publishing/) at `https://github.com/yanffernandes/nfbrowser/releases/latest/download/appcast.xml`. The client requires a signed feed, a strictly newer integer build, a stable version and the matching NF Browser DMG URL. [Verification before extraction](https://sparkle-project.org/documentation/customization/) is required. Feed failures never expire, so losing the signing key requires a manual upgrade. Debug builds also support a signed test feed on loopback through `NFBROWSER_UPDATE_PREVIEW_PORT`. Release builds ignore that variable.
+
+### Test the updater locally
+
+Run `./scripts/test.sh` to resolve the pinned tools, then `./scripts/test-updates.py`. The second command runs the hosted suite with a disposable test key and a server on `127.0.0.1`. It checks an old version, a modified feed, a signed entry pointing outside the channel and an altered archive. The archive contains inert test data. The test needs no release credentials, never installs an update and removes its temporary key before starting the browser.
 
 ## Release Credentials
 
@@ -25,13 +33,12 @@ The optional distribution script `./scripts/build.sh` reads these local `.env` v
 - `APP_SPECIFIC_PASSWORD_KEYCHAIN`
 - `DEVELOPER_ID_PROFILE`
 
-For the current release flow, see:
+### Prepare a binary release
 
-- `./scripts/build.sh`
-- `./scripts/publish.sh`
-- `./scripts/release.sh`
-
-Contributors working on regular code or documentation changes should not need access to signing credentials. `./scripts/publish.sh` and `./scripts/release.sh` stop with a notice until NF Browser has its own release setup.
+1. On the release Mac, run `./scripts/test.sh` to resolve the pinned Sparkle tools. The maintainer provisions the signing key once with `.build/DerivedData/SourcePackages/artifacts/sparkle/Sparkle/bin/generate_keys --account org.nflab.browser.updates`. Retain a protected backup of the private key outside the repository. Only the public key belongs in `NF_UPDATE_PUBLIC_KEY`.
+2. Increase both version fields in `project.yml`. Use a three-part stable version and a build number larger than every previous build. Move any previous release output aside. Run `./scripts/build.sh` with the release credentials. The script embeds the public key from that Keychain account and targets the release Mac’s architecture to match Chromium. It creates a fresh disk image with `hdiutil`, verifies the signing team and submits the signed image for notarization.
+3. Optionally write a short, plain-text summary in `build/NFBrowser-<version>.txt`. Run `./scripts/release.sh` to validate the signed, stapled DMG, check the enclosed app and generate a signed `build/appcast.xml`. Keep this file unchanged after signing.
+4. Review the DMG, appcast and matching source before publishing. Attach all three to the same stable `v<version>` GitHub release and make it the latest release. Keep development builds and source-only previews out of this channel. Verify the upgrade from the previous public build on a test Mac. Neither script publishes to GitHub.
 
 ## Safe Working Practices
 

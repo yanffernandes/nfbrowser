@@ -299,7 +299,7 @@ class SettingsStore: ObservableObject {
             12 * 60 * 60,      // 12 hours
             24 * 60 * 60,      // 1 day
             2 * 24 * 60 * 60,  // 2 days
-            365 * 24 * 60 * 60 // "Never" sentinel
+            TabIdlePolicy.never
         ]
         let normalizedAlive = Self.normalizeTimeout(
             aliveTimeoutValue,
@@ -390,6 +390,7 @@ class SettingsStore: ObservableObject {
     }
 
     func removeContainerSettings(for containerId: UUID) {
+        defaults.removeObject(forKey: SpaceColorStore.key(for: containerId))
         defaults.removeObject(forKey: keyForDefaultSearch(for: containerId))
         defaults.removeObject(forKey: keyForDefaultAI(for: containerId))
         defaults.removeObject(forKey: keyForAutoClear(for: containerId))

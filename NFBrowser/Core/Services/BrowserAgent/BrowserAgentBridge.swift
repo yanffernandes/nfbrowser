@@ -586,7 +586,7 @@ private extension BrowserAgentBridge {
               let context = references[reference],
               context.tabID == tab.id,
               context.url == (tab.currentPageURL?.absoluteString ?? tab.url.absoluteString)
-        else { return .failure("That reference is stale; run ora-browser snapshot again") }
+        else { return .failure("That reference has expired. Run nf-browser snapshot again.") }
         let confirmed = payload["confirm"] as? Bool ?? false
         guard !context.requiresConfirmation || confirmed else {
             return .failure(
@@ -632,7 +632,7 @@ private extension BrowserAgentBridge {
         do {
             let result = try await evaluate(tab, script: script)
             guard result as? String == "clicked"
-            else { return .failure("That reference is stale; run ora-browser snapshot again") }
+            else { return .failure("That reference has expired. Run nf-browser snapshot again.") }
             tab.markAgentActive(status: "Clicked \(reference)", duration: 2.5)
             references = references.filter { $0.value.tabID != tab.id }
             return .success(["clicked": reference])
@@ -647,7 +647,7 @@ private extension BrowserAgentBridge {
               let context = references[reference],
               context.tabID == tab.id,
               context.url == (tab.currentPageURL?.absoluteString ?? tab.url.absoluteString)
-        else { return .failure("That reference is stale; run ora-browser snapshot again") }
+        else { return .failure("That reference has expired. Run nf-browser snapshot again.") }
         guard let text = payload["text"] as? String, text.count <= 20000,
               let referenceLiteral = Self.javascriptLiteral(reference),
               let generationLiteral = Self.javascriptLiteral(context.generation),
@@ -703,7 +703,7 @@ private extension BrowserAgentBridge {
                 return .success(["filled": reference, "submitted": false])
             case "sensitive": return .failure("NF Browser will not fill password, hidden, or file inputs")
             case "not-fillable": return .failure("That element is not a text field")
-            default: return .failure("That reference is stale; run ora-browser snapshot again")
+            default: return .failure("That reference has expired. Run nf-browser snapshot again.")
             }
         } catch {
             return .failure("Could not fill element: \(error.localizedDescription)", status: 500)

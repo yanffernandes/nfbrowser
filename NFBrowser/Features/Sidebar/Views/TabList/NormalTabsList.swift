@@ -1,4 +1,3 @@
-import SwiftData
 import SwiftUI
 
 struct NormalTabsList: View {
@@ -17,33 +16,33 @@ struct NormalTabsList: View {
             TabContainer
         ) -> Void
     let onAddNewTab: () -> Void
-    @Query var containers: [TabContainer]
+    let containers: [TabContainer]
+    @Environment(\.sidebarStyle) private var style
     @Environment(\.theme) private var theme
     @EnvironmentObject var tabManager: TabManager
-    @State private var previousTabIds: [UUID] = []
-
-    private var rootTabs: [Tab] {
-        tabs.filter { $0.folder == nil }
-    }
 
     var body: some View {
+        let rootTabs = tabs.filter { $0.folder == nil }
+        let rootIDs = rootTabs.map(\.id)
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 6) {
                 NewTabButton(addNewTab: onAddNewTab)
 
-                Button {
-                    let count = container.folders.count + 1
-                    withAnimation(InterfaceMotion.standard) {
-                        tabManager.createFolder(name: "Folder \(count)", in: container)
+                if style != .icons {
+                    Button {
+                        let count = container.folders.count + 1
+                        _ = withAnimation(InterfaceMotion.standard) {
+                            tabManager.createFolder(name: "Folder \(count)", in: container)
+                        }
+                    } label: {
+                        Image(systemName: "folder.badge.plus")
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(theme.mutedForeground)
+                            .frame(width: 28, height: 28)
                     }
-                } label: {
-                    Image(systemName: "folder.badge.plus")
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(theme.mutedForeground)
-                        .frame(width: 28, height: 28)
+                    .buttonStyle(.plain)
+                    .help("New Folder")
                 }
-                .buttonStyle(.plain)
-                .help("New Folder")
             }
 
             // Folders
@@ -67,7 +66,7 @@ struct NormalTabsList: View {
                                     modelContext: tabManager.modelContext
                                 ),
                                 downloadManager: tabManager.downloadManager,
-                                isPrivate: false
+                                isPrivate: tabManager.isPrivateWindow
                             )
                             if let newTab {
                                 tabManager.moveTab(newTab, to: targetFolder)
@@ -105,8 +104,8 @@ struct NormalTabsList: View {
                     insertion: .opacity.combined(with: .move(edge: .bottom)),
                     removal: .opacity
                 ))
-                .animation(InterfaceMotion.standard, value: rootTabs.map(\.id))
             }
+            .animation(InterfaceMotion.standard, value: rootIDs)
         }
         .onDrop(
             of: [.text],
@@ -117,21 +116,5 @@ struct NormalTabsList: View {
                 tabManager: tabManager
             )
         )
-        .onAppear {
-            previousTabIds = tabs.map(\.id)
-        }
-        .onChange(of: tabs.map(\.id)) { _, newTabIds in
-            previousTabIds = newTabIds
-        }
-    }
-
-    private func shouldAnimate(_ tab: Tab) -> Bool {
-        // Only animate if the tab's position has actually changed
-        guard let currentIndex = tabs.firstIndex(where: { $0.id == tab.id }),
-              let previousIndex = previousTabIds.firstIndex(where: { $0 == tab.id })
-        else {
-            return true // Animate new tabs or tabs that were just created
-        }
-        return currentIndex != previousIndex
     }
 }

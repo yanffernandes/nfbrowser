@@ -8,6 +8,8 @@ struct NFBrowserCommands: Commands {
     @AppStorage("ui.toolbar.hidden") private var isToolbarHidden: Bool = false
     @AppStorage("ui.toolbar.showfullurl") private var showFullURL: Bool = false
     @Environment(\.openWindow) private var openWindow
+    @FocusedValue(\.hostsUpdateCard) private var hostsUpdateCard
+    @FocusedObject private var focusedTabs: TabManager?
 
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
@@ -47,18 +49,7 @@ struct NFBrowserCommands: Commands {
             }())
         }
 
-        CommandGroup(replacing: .undoRedo) {
-            Button("Reopen Closed Tab") {
-                NotificationCenter.default.post(name: .restoreLastTab, object: nil)
-            }
-            .keyboardShortcut("z", modifiers: [.command])
-
-            Button("Redo") {
-                // Redo placeholder
-            }
-            .keyboardShortcut("z", modifiers: [.command, .shift])
-            .disabled(true)
-
+        CommandGroup(after: .undoRedo) {
             Divider()
 
             Button("Find in Page") {
@@ -153,6 +144,17 @@ struct NFBrowserCommands: Commands {
             }
             .keyboardShortcut(KeyboardShortcuts.History.show.keyboardShortcut)
 
+            Menu("Recently Closed") {
+                if let focusedTabs {
+                    ForEach(focusedTabs.recentlyClosedTabs.reversed()) { item in
+                        Button(item.menuTitle) { focusedTabs.restoreClosedTab(id: item.id) }
+                    }
+                    Divider()
+                    Button("Clear List") { focusedTabs.clearRecentlyClosedTabs() }
+                }
+            }
+            .disabled(focusedTabs?.recentlyClosedTabs.isEmpty != false)
+
             Divider()
 
             Button("Clear Browsing History...") {
@@ -177,9 +179,10 @@ struct NFBrowserCommands: Commands {
             .keyboardShortcut("s", modifiers: [.command, .option])
 
             Button("Reopen Closed Tab") {
-                NotificationCenter.default.post(name: .restoreLastTab, object: nil)
+                focusedTabs?.restoreLastTab()
             }
             .keyboardShortcut(KeyboardShortcuts.Tabs.restore.keyboardShortcut)
+            .disabled(focusedTabs?.recentlyClosedTabs.isEmpty != false)
 
             Divider()
 
@@ -266,6 +269,12 @@ struct NFBrowserCommands: Commands {
     private var applicationCommands: some Commands {
         CommandGroup(replacing: .appInfo) {
             Button("About NF Browser") { showAboutWindow() }
+            Button("Check for Updates…") {
+                if hostsUpdateCard != true {
+                    openWindow(id: "settings")
+                }
+                UpdateService.shared.checkForUpdates()
+            }
         }
 
         CommandGroup(replacing: .appSettings) {
@@ -284,14 +293,24 @@ struct NFBrowserCommands: Commands {
         alert.informativeText = """
         Version \(getAppVersion())
 
-        An open-source macOS browser by NFLab.
-        Based on Ora Browser and licensed under GPL-3.0.
+        A macOS browser by NFLab.
 
-        NFLab · No Filter Lab
+        You can modify and redistribute NF Browser under the GNU GPLv3. It comes without warranty.
         """
         alert.alertStyle = .informational
         alert.addButton(withTitle: "OK")
-        alert.runModal()
+        guard let credits = Bundle.main.url(
+            forResource: "THIRD_PARTY_NOTICES",
+            withExtension: "md",
+            subdirectory: "Licenses"
+        ) else {
+            alert.runModal()
+            return
+        }
+        alert.addButton(withTitle: "Show Licenses in Finder")
+        if alert.runModal() == .alertSecondButtonReturn {
+            NSWorkspace.shared.activateFileViewerSelecting([credits])
+        }
     }
 
     private func getAppVersion() -> String {

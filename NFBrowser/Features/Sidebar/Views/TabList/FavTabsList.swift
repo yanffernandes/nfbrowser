@@ -83,6 +83,9 @@ private struct FavTileLayout: Layout {
 
     private func columns(for width: CGFloat, count: Int) -> Int {
         let width = width.isFinite ? max(width, 1) : 240
+        if width < 78 {
+            return 1
+        }
         func fitting(_ tile: CGFloat) -> Int {
             let raw = (width + gap) / (tile + gap)
             guard raw.isFinite else { return 2 }
@@ -99,7 +102,7 @@ private struct FavTileLayout: Layout {
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let proposed = proposal.width ?? 240
-        let width = proposed.isFinite && proposed > 1 ? proposed : 240
+        let width = proposed.isFinite ? max(1, proposed) : 240
         let columns = columns(for: width, count: subviews.count)
         let rows = max(1, (max(subviews.count, 1) + columns - 1) / columns)
         let height = CGFloat(rows) * tile + CGFloat(max(0, rows - 1)) * gap

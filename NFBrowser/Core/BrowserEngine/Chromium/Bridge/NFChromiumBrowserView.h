@@ -108,6 +108,7 @@ typedef NS_OPTIONS(NSUInteger, NFChromiumMediaDevices) {
 @property (nonatomic, readonly, nullable) NSURL *currentURL;
 @property (nonatomic, readonly, copy, nullable) NSString *title;
 @property (nonatomic, readonly) BOOL isLoading;
+@property (nonatomic, readonly) BOOL isCapturingMedia;
 @property (nonatomic, readonly) BOOL canGoBack;
 @property (nonatomic, readonly) BOOL canGoForward;
 /// 0...1

@@ -3,46 +3,94 @@ import SwiftUI
 enum SidebarPosition: String, Hashable {
     case primary
     case secondary
+
+    var edge: Edge {
+        self == .primary ? .leading : .trailing
+    }
+
+    var alignment: Alignment {
+        self == .primary ? .leading : .trailing
+    }
+
+    var direction: CGFloat {
+        self == .primary ? 1 : -1
+    }
+}
+
+enum SidebarStyle {
+    case standard, narrow, icons
+
+    init(width: CGFloat) {
+        self = width < 112 ? .icons : width < 200 ? .narrow : .standard
+    }
+}
+
+extension EnvironmentValues {
+    @Entry var sidebarStyle: SidebarStyle = .standard
+    @Entry var needsWindowControls = false
 }
 
 @MainActor
-class SidebarManager: ObservableObject {
-    @AppStorage("ui.sidebar.hidden") var isSidebarHidden: Bool = false
-    @AppStorage("ui.sidebar.position") var sidebarPosition: SidebarPosition = .primary
+final class SidebarManager: ObservableObject {
+    @Published private(set) var isSidebarHidden: Bool
+    @Published private(set) var sidebarPosition: SidebarPosition
+    @Published private var preferredWidth: CGFloat?
 
-    @Published var primaryFraction = FractionHolder.usingUserDefaults(0.24, key: "ui.sidebar.fraction.primary")
-    @Published var secondaryFraction = FractionHolder.usingUserDefaults(0.24, key: "ui.sidebar.fraction.secondary")
-    @Published var hiddenSidebar = SideHolder.usingUserDefaults(key: "ui.sidebar.visibility")
+    private let defaults: UserDefaults
+    private static let defaultFraction: CGFloat = 0.24
+    private var legacyFraction: CGFloat = defaultFraction
 
-    init() {
-        let saved = UserDefaults.standard.value(forKey: "ui.sidebar.fraction.primary") as? CGFloat
-        if saved == nil || (saved ?? 0) < 0.20 {
-            UserDefaults.standard.set(0.24, forKey: "ui.sidebar.fraction.primary")
-            primaryFraction.value = 0.24
-        }
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        isSidebarHidden = defaults.bool(forKey: "ui.sidebar.hidden")
+        sidebarPosition = SidebarPosition(rawValue: defaults.string(forKey: "ui.sidebar.position") ?? "") ?? .primary
+        loadWidth()
     }
 
-    var currentFraction: FractionHolder {
-        sidebarPosition == .primary ? primaryFraction : secondaryFraction
+    private var widthKey: String {
+        "ui.sidebar.width.\(sidebarPosition.rawValue)"
     }
 
-    func updateSidebarHidden() {
-        isSidebarHidden = hiddenSidebar.side == .primary || hiddenSidebar.side == .secondary
+    private func loadWidth() {
+        let fraction = defaults.double(forKey: "ui.sidebar.fraction.\(sidebarPosition.rawValue)")
+        legacyFraction = fraction > 0 && fraction < 1 ? CGFloat(fraction) : Self.defaultFraction
+        let saved = (defaults.object(forKey: widthKey) as? NSNumber)?.doubleValue
+        preferredWidth = saved.flatMap { $0.isFinite && $0 >= 0 ? CGFloat($0) : nil }
+    }
+
+    /// Fit temporarily smaller windows without overwriting the last deliberate resize.
+    func width(in available: CGFloat, translation: CGFloat = 0) -> CGFloat {
+        guard available.isFinite, available > 0 else { return 0 }
+        let start = min(preferredWidth ?? available * legacyFraction, available)
+        guard translation.isFinite else { return start }
+        return min(available, max(0, start + sidebarPosition.direction * translation))
+    }
+
+    func finishResize(translation: CGFloat, in available: CGFloat) {
+        guard translation.isFinite, translation != 0, available.isFinite, available > 0 else { return }
+        save(width: width(in: available, translation: translation))
+    }
+
+    func resetWidth(in available: CGFloat) {
+        guard available.isFinite, available > 0 else { return }
+        save(width: available * Self.defaultFraction)
+    }
+
+    private func save(width: CGFloat) {
+        preferredWidth = width
+        defaults.set(Double(width), forKey: widthKey)
     }
 
     func toggleSidebar() {
-        let targetSide = sidebarPosition == .primary ? SplitSide.primary : .secondary
         withAnimation(InterfaceMotion.standard) {
-            hiddenSidebar.side = (hiddenSidebar.side == targetSide) ? nil : targetSide
-            updateSidebarHidden()
+            isSidebarHidden.toggle()
+            defaults.set(isSidebarHidden, forKey: "ui.sidebar.hidden")
         }
     }
 
     func toggleSidebarPosition() {
-        let isCurrentSidebarHidden = hiddenSidebar.side == (sidebarPosition == .primary ? .primary : .secondary)
         sidebarPosition = sidebarPosition == .primary ? .secondary : .primary
-        if isCurrentSidebarHidden {
-            hiddenSidebar.side = sidebarPosition == .primary ? .primary : .secondary
-        }
+        defaults.set(sidebarPosition.rawValue, forKey: "ui.sidebar.position")
+        loadWidth()
     }
 }

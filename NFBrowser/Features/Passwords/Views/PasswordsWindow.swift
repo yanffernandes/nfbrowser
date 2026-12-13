@@ -11,7 +11,6 @@ func openPasswordsWindow() {
 private final class PasswordsWindowController: NSObject, NSWindowDelegate {
     static let shared = PasswordsWindowController()
 
-    private let sharedModelContainer = try? ModelConfiguration.createOraContainer(isPrivate: false)
     private var windowController: NSWindowController?
 
     func show() {
@@ -21,7 +20,7 @@ private final class PasswordsWindowController: NSObject, NSWindowDelegate {
             return
         }
 
-        let rootView = if let sharedModelContainer {
+        let rootView = if let sharedModelContainer = BrowserProfile.regular.container {
             AnyView(
                 PasswordsWindowView()
                     .modelContainer(sharedModelContainer)

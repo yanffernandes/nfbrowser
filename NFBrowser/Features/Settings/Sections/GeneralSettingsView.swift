@@ -46,7 +46,7 @@ struct GeneralSettingsView: View {
                             Text("12 hours").tag(TimeInterval(12 * 60 * 60))
                             Text("1 day").tag(TimeInterval(24 * 60 * 60))
                             Text("2 days").tag(TimeInterval(2 * 24 * 60 * 60))
-                            Text("Never").tag(TimeInterval(365 * 24 * 60 * 60))
+                            Text("Never").tag(TabIdlePolicy.never)
                         }
                         .frame(width: 120)
                     }
@@ -60,10 +60,14 @@ struct GeneralSettingsView: View {
                             Text("12 hours").tag(TimeInterval(12 * 60 * 60))
                             Text("1 day").tag(TimeInterval(24 * 60 * 60))
                             Text("2 days").tag(TimeInterval(2 * 24 * 60 * 60))
-                            Text("Never").tag(TimeInterval(365 * 24 * 60 * 60))
+                            Text("Never").tag(TabIdlePolicy.never)
                         }
                         .frame(width: 120)
                     }
+
+                    Text("Suspending keeps tabs. Removing closes them. Spaces can also set a removal time.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
 
                     HStack {
                         Text("Max recent tabs:")
@@ -81,9 +85,7 @@ struct GeneralSettingsView: View {
             }
 
             SettingsCard(header: "Updates") {
-                Text("Automatic updates will be available after the first NF Browser release.")
-                    .font(.caption)
-                    .foregroundColor(.secondary)
+                UpdateSettings()
             }
         }
     }

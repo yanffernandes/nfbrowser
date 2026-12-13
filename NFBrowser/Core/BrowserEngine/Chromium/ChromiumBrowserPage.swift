@@ -71,6 +71,10 @@ final class ChromiumBrowserPage: NSObject, BrowserPage {
         browserView.isLoading
     }
 
+    var isCapturingMedia: Bool {
+        browserView.isCapturingMedia
+    }
+
     var estimatedProgress: Double {
         browserView.loadingProgress
     }
@@ -124,6 +128,9 @@ final class ChromiumBrowserPage: NSObject, BrowserPage {
 
     func teardown() {
         browserView.delegate = nil
+        let unfinished = Array(downloads.values)
+        downloads.removeAll()
+        unfinished.forEach { $0.pageWillClose() }
         browserView.closeBrowser()
         browserView.removeFromSuperview()
     }
@@ -317,7 +324,11 @@ extension ChromiumBrowserPage: NFChromiumBrowserViewDelegate {
             completion(nil)
             return
         }
-        downloads[download.identifier] = task
+        let downloadID = download.identifier
+        downloads[downloadID] = task
+        task.onSettled = { [weak self] in
+            self?.downloads[downloadID] = nil
+        }
         let response = URLResponse(
             url: task.originalURL,
             mimeType: download.mimeType.isEmpty ? nil : download.mimeType,
@@ -328,11 +339,7 @@ extension ChromiumBrowserPage: NFChromiumBrowserViewDelegate {
     }
 
     func chromiumBrowserView(_ view: NFChromiumBrowserView, downloadDidUpdate download: NFChromiumDownload) {
-        guard let task = downloads[download.identifier] else { return }
-        task.update(from: download)
-        if download.isComplete || download.isCanceled {
-            downloads[download.identifier] = nil
-        }
+        downloads[download.identifier]?.update(from: download)
     }
 
     func chromiumBrowserView(

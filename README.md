@@ -13,7 +13,9 @@
 ## Everyday browsing
 
 - **Organize your sidebar.** Keep favorites at the top, pin pages inside folders and drag tabs into order. Switch spaces to move between accounts without mixing their cookies and site storage.
-- **Keep your place.** Check a link in Peek, close it with Escape or turn it into a tab. Use Split View to compare pages side by side. Search history in one space or across all spaces.
+- **Personalize each space.** Click the space name or palette icon to change its name, icon, color or engine. Pick a preset that follows the system appearance or choose a custom color. Select **Automatic** to restore the original color.
+- **Resize the sidebar.** Drag its inner edge or double-click the divider to reset the width. Narrow layouts switch to icons. The browser remembers the width on each side, including when the sidebar floats.
+- **Keep your place.** Preview links in Peek or compare two pages in Split View. Use **⌘⇧T** to reopen the last closed tab or pick one in **History → Recently Closed**. The tab returns to its space and, if still available, its folder.
 - **Choose the engine per space.** Start with WebKit or use Chromium through CEF. Compare the same site in both engines, preview viewport sizes and adjust content blocking per space.
 - **Work alongside an agent.** Open the terminal from the toolbar and run a local CLI next to the current page. An agent can inspect the page and use browser actions. The terminal runs with your macOS permissions. Review [how agent access works](SECURITY.md) before connecting a tool.
 
@@ -34,6 +36,8 @@ Before extracting an attached source ZIP, [verify its SHA-256 checksum](CONTRIBU
 
 To use Xcode, run `open NFBrowser.xcodeproj` and select **NFBrowser → My Mac**. To install a local development build, quit any running copy of NFBrowser and run `./scripts/install.sh --launch`. This updates `/Applications/NFBrowser.app`. Read the [update and recovery instructions](CONTRIBUTING.md#update-a-local-installation) before switching versions.
 
+Choose **NF Browser → Check for Updates…** to check for a stable release. Automatic checks are optional in **Settings → General**. A signed release shows a card in the lower-right corner with release notes, download progress and a choice of when to restart. Source builds without the release key use the [manual update steps](CONTRIBUTING.md#update-a-local-installation).
+
 ## Bring your tabs
 
 Use **File → Import from Another Browser…**. With Arc, the Bookmarks option includes saved spaces, tabs, pinned folders and favorites. History includes download records. Each category is optional. Keep the old browser until you have checked your spaces. Some websites require another sign-in. Extensions and browser preferences stay with the old browser.
@@ -50,4 +54,4 @@ The bundled Chromium 154 build lacks Widevine and the H.264, AAC and HEVC codecs
 
 ## License and credits
 
-NFBrowser is licensed under [GPL-3.0](LICENSE). It builds on [Ora Browser](https://github.com/the-ora/browser) and the work of its contributors. See [third-party notices](THIRD_PARTY_NOTICES.md) for SplitView, Zigzag, SwiftTerm and their licenses.
+NFBrowser is free software under the [GNU GPLv3](LICENSE) and comes without warranty. See [credits and third-party licenses](THIRD_PARTY_NOTICES.md) for the original authors, modifications and component licenses.

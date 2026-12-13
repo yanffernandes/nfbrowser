@@ -6,6 +6,13 @@
     /// engines, and its answer reaches the page. WebKit grants use its stand-in devices;
     /// Chromium is only refused. Either way no camera turns on and macOS doesn't ask.
     final class MediaCaptureSmokeCheck: BrowserPageDelegate {
+        private struct Result {
+            var result = ""
+            var requests: [String] = []
+            var captureStarted = false
+            var captureStopped = false
+        }
+
         private let decision: BrowserPermissionDecision
         private var requests: [String] = []
 
@@ -27,12 +34,16 @@
                 "webkit_refused": webkitRefused.result,
                 "webkit_allowed": webkitAllowed.result,
                 "chromium_refused": chromiumRefused.result,
+                "webkit_capture_started": webkitAllowed.captureStarted,
+                "webkit_capture_stopped": webkitAllowed.captureStopped,
                 "requests": webkitRefused.requests + webkitAllowed.requests + chromiumRefused.requests
             ]
             let checks = [
-                "media_permission_webkit": webkitRefused == ("NotAllowedError", asked)
-                    && webkitAllowed == ("tracks 2", asked),
-                "media_permission_chromium": chromiumRefused == ("NotAllowedError", asked)
+                "media_permission_webkit": webkitRefused.result == "NotAllowedError" && webkitRefused.requests == asked
+                    && webkitAllowed.result == "tracks 2" && webkitAllowed.requests == asked,
+                "media_permission_chromium": chromiumRefused.result == "NotAllowedError"
+                    && chromiumRefused.requests == asked && !chromiumRefused.captureStarted,
+                "media_capture_lifecycle": webkitAllowed.captureStarted && webkitAllowed.captureStopped
             ]
             return (report, checks)
         }
@@ -45,8 +56,8 @@
             decision: BrowserPermissionDecision,
             url: URL?,
             hostedIn stack: NSStackView
-        ) async -> (result: String, requests: [String]) {
-            guard let url else { return ("", []) }
+        ) async -> Result {
+            guard let url else { return Result() }
             let check = MediaCaptureSmokeCheck(decision: decision)
             let engine = BrowserEngine.shared
             let profile = engine.makeProfile(engineKind: engineKind, identifier: UUID(), isPrivate: true)
@@ -79,16 +90,38 @@
             let deadline = Date().addingTimeInterval(15)
             while result.isEmpty, Date() < deadline {
                 try? await Task.sleep(nanoseconds: 100_000_000)
-                result = await media(on: page)
+                result = await evaluate("window.media || ''", on: page)
             }
-            return (result, check.requests)
+            if result.isEmpty {
+                result = await evaluate(
+                    "document.visibilityState + ', focus=' + document.hasFocus() + ', ' + location.pathname",
+                    on: page
+                )
+            }
+            if result == "tracks 2" {
+                let start = Date().addingTimeInterval(3)
+                while !page.isCapturingMedia, Date() < start {
+                    try? await Task.sleep(for: .milliseconds(50))
+                }
+            }
+            let started = page.isCapturingMedia
+            if result == "tracks 2" {
+                _ = await evaluate("window.stopCapture(); 'stopped'", on: page)
+                let end = Date().addingTimeInterval(4)
+                while page.isCapturingMedia, Date() < end {
+                    try? await Task.sleep(for: .milliseconds(50))
+                }
+            }
+            return Result(
+                result: result, requests: check.requests, captureStarted: started,
+                captureStopped: started && !page.isCapturingMedia
+            )
         }
 
-        /// The page's window.media, set by the smoke server's /media page.
         @MainActor
-        private static func media(on page: BrowserPage) async -> String {
+        private static func evaluate(_ script: String, on page: BrowserPage) async -> String {
             var result: String?
-            page.evaluateJavaScript("window.media || ''") { value, _ in
+            page.evaluateJavaScript(script) { value, _ in
                 result = value as? String ?? ""
             }
             let deadline = Date().addingTimeInterval(5)

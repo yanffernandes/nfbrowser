@@ -4,8 +4,8 @@ options:
 
 settings:
   base:
-    MARKETING_VERSION: 0.2.15
-    CURRENT_PROJECT_VERSION: 106
+    MARKETING_VERSION: 0.2.18
+    CURRENT_PROJECT_VERSION: 109
 
 # Chromium (CEF) helper apps. CEF on macOS needs five of them in
 # NFBrowser.app/Contents/Frameworks, named after the main executable.
@@ -38,6 +38,9 @@ targetTemplates:
         ENABLE_HARDENED_RUNTIME: NO
 
 packages:
+  Sparkle:
+    url: https://github.com/sparkle-project/Sparkle
+    exactVersion: 2.10.1
   Inject:
     url: https://github.com/krzysztofzablocki/Inject
     from: 1.5.2
@@ -71,6 +74,7 @@ targets:
         optional: true
       - path: NFBrowser/Resources/BrowserAgent/ora-browser.py
     dependencies:
+      - package: Sparkle
       - package: Inject
       - package: FaviconFinder
       - package: SafariConverterLib
@@ -95,6 +99,16 @@ targets:
         link: false
 
     postBuildScripts:
+      - name: "Bundle licenses and credits"
+        script: |
+          set -eu
+          cd "$SRCROOT"
+          dest="$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/Licenses"
+          mkdir -p "$dest"
+          rsync -aR LICENSE THIRD_PARTY_NOTICES.md Vendor/*/LICENSE Vendor/Zigzag/NOTICE "$dest/"
+          rsync -a Vendor/CEF/dist/CREDITS.html "$dest/Chromium-Credits.html"
+        basedOnDependencyAnalysis: false
+
       - name: "Embed Chromium"
         script: |
           "$SRCROOT/scripts/embed-cef.sh"
@@ -153,6 +167,14 @@ targets:
           - NSUserActivityTypeBrowsingWeb
         LSMinimumSystemVersion: "15.4"
         LSApplicationCategoryType: public.app-category.web-browser
+        SUFeedURL: https://github.com/yanffernandes/nfbrowser/releases/latest/download/appcast.xml
+        SUPublicEDKey: "$(NF_UPDATE_PUBLIC_KEY)"
+        SUEnableAutomaticChecks: false
+        SUAllowsAutomaticUpdates: false
+        SUSendProfileInfo: false
+        SURequireSignedFeed: true
+        SUSignedFeedFailureExpirationInterval: 0
+        SUVerifyUpdateBeforeExtraction: true
 
     entitlements:
       path: NFBrowser/Info/NFBrowser-debug.entitlements

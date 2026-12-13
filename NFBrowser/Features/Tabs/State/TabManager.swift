@@ -4,9 +4,11 @@ import SwiftUI
 
 // MARK: - Tab Manager
 
-private struct ClosedTabSnapshot {
+struct ClosedTabSnapshot: Identifiable {
     let id: UUID
     let containerID: UUID
+    let folderID: UUID?
+    let menuTitle: String
     let url: URL
     let savedURL: URL?
     let title: String
@@ -23,6 +25,10 @@ private struct ClosedTabSnapshot {
     init(tab: Tab) {
         id = tab.id
         containerID = tab.container.id
+        folderID = tab.folder?.id
+        let displayTitle = tab.displayTitle.split(whereSeparator: \.isNewline).joined(separator: " ")
+        let shortTitle = displayTitle.count > 65 ? String(displayTitle.prefix(64)) + "…" : displayTitle
+        menuTitle = "\(shortTitle)  ·  \(tab.container.name)"
         url = tab.url
         savedURL = tab.savedURL
         title = tab.title
@@ -40,6 +46,8 @@ private struct ClosedTabSnapshot {
 
 @MainActor
 class TabManager: ObservableObject {
+    private static let windows = NSHashTable<TabManager>.weakObjects()
+    @Published private(set) var deletingSpaceIDs: Set<UUID> = []
     @Published var activeContainer: TabContainer?
     @Published var activeTab: Tab?
     @Published var peekTab: Tab?
@@ -50,6 +58,7 @@ class TabManager: ObservableObject {
     let modelContainer: ModelContainer
     let modelContext: ModelContext
     let mediaController: MediaController
+    let isPrivateWindow: Bool
 
     func promptRename(for tab: Tab) {
         dialogManager?.show { [weak self] id in
@@ -72,10 +81,12 @@ class TabManager: ObservableObject {
 
     /// Note: Could be made injectable via init parameter if preferred
     let tabSearchingService: TabSearchingProviding
+    private var checkedSearchSpaces = Set<UUID>()
 
-    private var cleanupTimer: Timer?
-    private var recentlyClosedTabs: [ClosedTabSnapshot] = []
-    private let maxRecentlyClosedTabs = 5
+    private static var cleanupTimer: Timer?
+    private var prewarmTask: Task<Void, Never>?
+    @Published private(set) var recentlyClosedTabs: [ClosedTabSnapshot] = []
+    private let maxRecentlyClosedTabs = 10
     private var accessStampItem: DispatchWorkItem?
     private var accessStampTabID: UUID?
 
@@ -83,28 +94,40 @@ class TabManager: ObservableObject {
         modelContainer: ModelContainer,
         modelContext: ModelContext,
         mediaController: MediaController,
+        isPrivateWindow: Bool = false,
         tabSearchingService: TabSearchingProviding = TabSearchingService()
     ) {
         self.modelContainer = modelContainer
         self.modelContext = modelContext
         self.mediaController = mediaController
+        self.isPrivateWindow = isPrivateWindow
         self.tabSearchingService = tabSearchingService
         self.modelContext.undoManager = nil
+        deletingSpaceIDs = siblingWindows.first?.deletingSpaceIDs ?? []
+        Self.windows.add(self)
         initializeActiveContainerAndTab()
 
-        // Start automatic cleanup timer (every minute)
-        startCleanupTimer()
+        Self.startCleanupTimer()
     }
 
     deinit {
-        cleanupTimer?.invalidate()
+        prewarmTask?.cancel()
         accessStampItem?.cancel()
     }
 
     // MARK: - Tab actions
 
     func search(_ text: String) -> [Tab] {
-        tabSearchingService.search(
+        if !text.isEmpty, let activeContainer, checkedSearchSpaces.insert(activeContainer.id).inserted {
+            let stale = activeContainer.tabs.filter { $0.urlString != $0.url.absoluteString }
+            if !stale.isEmpty {
+                for tab in stale {
+                    tab.updateURL(tab.url)
+                }
+                try? modelContext.save()
+            }
+        }
+        return tabSearchingService.search(
             text,
             activeContainer: activeContainer,
             modelContext: modelContext
@@ -159,8 +182,28 @@ class TabManager: ObservableObject {
     // MARK: - Spaces
 
     func moveTabToContainer(_ tab: Tab, toContainer: TabContainer) {
+        let source = tab.container
+        guard source.id != toContainer.id,
+              !deletingSpaceIDs.contains(source.id),
+              !deletingSpaceIDs.contains(toContainer.id)
+        else { return }
+
+        let oldFolder = tab.folder
+        tab.folder = nil
         tab.container = toContainer
-        try? modelContext.save()
+        tab.updateURL(tab.url)
+        do {
+            try modelContext.save()
+        } catch {
+            tab.container = source
+            tab.folder = oldFolder
+            return
+        }
+
+        resetMovedTab(tab, from: source)
+        for window in siblingWindows where window !== self {
+            window.refreshMovedTab(tab.id, from: source.id, to: toContainer.id, oldFolderID: oldFolder?.id)
+        }
     }
 
     private func initializeActiveContainerAndTab() {
@@ -190,25 +233,17 @@ class TabManager: ObservableObject {
 
     func prewarmTabs(in container: TabContainer) {
         let containerID = container.id
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
-            // A swipe or deletion can invalidate the original SwiftData objects during the delay.
-            guard let self, let current = self.activeContainer, current.id == containerID else { return }
-            let tabsToWarm = current.tabs.lazy.filter {
-                !$0.isWebViewReady && ($0.type == .fav || $0.type == .pinned)
-            }
-            for tab in tabsToWarm.prefix(6) {
-                tab.restoreTransientState(
-                    historyManager: tab.historyManager ?? HistoryManager(
-                        modelContainer: self.modelContainer,
-                        modelContext: self.modelContext
-                    ),
-                    downloadManager: tab.downloadManager ?? DownloadManager(
-                        modelContainer: self.modelContainer,
-                        modelContext: self.modelContext
-                    ),
-                    tabManager: self,
-                    isPrivate: tab.isPrivate
-                )
+        prewarmTask?.cancel()
+        prewarmTask = Task { @MainActor [weak self] in
+            // Stagger page creation, resolving the live selection after each delay.
+            for _ in 0 ..< 6 {
+                try? await Task.sleep(for: .milliseconds(300))
+                guard !Task.isCancelled, let self, let current = activeContainer, current.id == containerID,
+                      let tab = current.tabs.first(where: {
+                          !$0.isWebViewReady && !$0.isManuallySuspended && ($0.type == .fav || $0.type == .pinned)
+                      })
+                else { return }
+                restoreTabPageIfNeeded(tab)
             }
         }
     }
@@ -287,59 +322,57 @@ class TabManager: ObservableObject {
         objectWillChange.send()
     }
 
-    func deleteContainer(_ container: TabContainer) {
-        let containerId = container.id
-        let engineKind = container.engineKind
-        Task { @MainActor in
-            try PasswordManagerService.shared.deleteEntries(for: containerId)
+    private var siblingWindows: [TabManager] {
+        Self.windows.allObjects.filter { $0.modelContainer === modelContainer }
+    }
 
-            await PrivacyService.clearAllWebsiteData(for: containerId, engineKind: engineKind)
-
-            guard let persistedContainer = fetchContainer(id: containerId) else {
-                SettingsStore.shared.removeContainerSettings(for: containerId)
-                return
-            }
-
-            let wasActiveContainer = activeContainer?.id == containerId
-            prepareForContainerDeletion(isActiveContainer: wasActiveContainer)
-            deleteContainerContents(persistedContainer, containerId: containerId)
-
-            // Save child deletions before deleting the container.
-            // In practice, SwiftData can fail when the parent and children are
-            // removed in the same save pass while non-optional inverse
-            // relationships still exist.
-            try? modelContext.save()
-
-            guard let containerToDelete = fetchContainer(id: containerId) else {
-                SettingsStore.shared.removeContainerSettings(for: containerId)
-                activateFallbackContainerIfNeeded(afterDeletingActiveContainer: wasActiveContainer)
-                return
-            }
-
-            modelContext.delete(containerToDelete)
-            try? modelContext.save()
-            SettingsStore.shared.removeContainerSettings(for: containerId)
-
-            activateFallbackContainerIfNeeded(afterDeletingActiveContainer: wasActiveContainer)
+    /// Resolve the ID again when the dialog is confirmed. The space may already be
+    /// pending in another window, or it may now be the last one.
+    @discardableResult
+    func deleteContainer(
+        id: UUID,
+        clearPrivateData: @MainActor (UUID, BrowserEngineKind) async throws -> Void = { id, engine in
+            try PasswordManagerService.shared.deleteEntries(for: id)
+            await PrivacyService.clearAllWebsiteData(for: id, engineKind: engine)
         }
+    ) async throws -> Bool {
+        let spaces = fetchContainers()
+        guard spaces.count > 1, let space = spaces.first(where: { $0.id == id }) else { return false }
+        let engine = space.engineKind
+        let windows = siblingWindows
+        for window in windows where window.modelContext.hasChanges {
+            try window.modelContext.save()
+        }
+        for window in windows {
+            window.prepareForContainerDeletion(id)
+        }
+        defer {
+            for window in siblingWindows {
+                window.deletingSpaceIDs.remove(id)
+                window.historyManager?.historyRevision += 1
+            }
+        }
+
+        try await clearPrivateData(id, engine)
+        try await SpaceDeletion.removeRecords(for: id, in: modelContainer)
+        SettingsStore.shared.removeContainerSettings(for: id)
+        return true
     }
 
     func activateContainer(_ container: TabContainer, activateLastAccessedTab: Bool = true) {
+        guard !deletingSpaceIDs.contains(container.id) else { return }
         activeContainer = container
-        container.lastAccessedAt = Date()
-
-        // Set the most recently accessed tab in the container
-        if let lastAccessedTab = container.tabs
-            .sorted(by: { $0.lastAccessedAt ?? Date() > $1.lastAccessedAt ?? Date() }).first,
-            lastAccessedTab.isWebViewReady
-        {
-            activeTab?.maybeIsActive = false
-            activeTab = lastAccessedTab
-            activeTab?.maybeIsActive = true
-            lastAccessedTab.lastAccessedAt = Date()
-        } else {
-            activeTab = nil
+        let now = Date()
+        container.lastAccessedAt = now
+        let latest = container.tabs.max { ($0.lastAccessedAt ?? .distantPast) < ($1.lastAccessedAt ?? .distantPast) }
+        activeTab?.maybeIsActive = false
+        let selection = activateLastAccessedTab && latest?.isWebViewReady == true ? latest : nil
+        if let selection, splitTab?.id == selection.id {
+            closeSplitTab()
         }
+        activeTab = selection
+        activeTab?.maybeIsActive = true
+        activeTab?.lastAccessedAt = now
 
         prewarmTabs(in: container)
         try? modelContext.save()
@@ -358,61 +391,29 @@ extension TabManager {
     }
 
     func closeTab(tab: Tab, shouldTrackForRestore: Bool = true) {
-        // If the closed tab was active, select another tab
-        if self.activeTab?.id == tab.id {
-            if let nextTab = tab.container.tabs
-                .filter({ $0.id != tab.id && $0.isWebViewReady })
-                .sorted(by: { $0.lastAccessedAt ?? Date.distantPast > $1.lastAccessedAt ?? Date.distantPast })
-                .first
-            {
-                self.activateTab(nextTab)
-            } else if let nextAnyTab = tab.container.tabs.first(where: { $0.id != tab.id }) {
-                self.activateTab(nextAnyTab)
-            } else {
-                self.activeTab = nil
-            }
-        } else {
-            self.activeTab = activeTab
+        if splitTab?.id == tab.id {
+            closeSplitTab()
         }
-        if self.splitTab?.id == tab.id {
-            self.splitTab = nil
-        }
+        selectReplacementTab(for: tab.id, in: tab.container)
         if self.peekTab?.id == tab.id {
             self.peekTab = nil
-        }
-        if activeTab?.isWebViewReady != nil, let historyManager = tab.historyManager,
-           let downloadManager = tab.downloadManager, let tabManager = tab.tabManager
-        {
-            activeTab?
-                .restoreTransientState(
-                    historyManager: historyManager,
-                    downloadManager: downloadManager,
-                    tabManager: tabManager,
-                    isPrivate: tab.isPrivate
-                )
         }
         if shouldTrackForRestore, tab.type == .normal {
             trackRecentlyClosedTab(tab)
         }
 
-        // Immediately remove from container and modelContext so UI updates instantly (0ms)
-        tab.container.tabs.removeAll { $0.id == tab.id }
-        NotificationCenter.default.post(name: .tabClosedOrChanged, object: nil)
+        tab.maybeIsActive = false
+        tab.closePage()
+        mediaController.removeSession(for: tab.id)
         if tab.type == .normal {
+            tab.container.tabs.removeAll { $0.id == tab.id }
             self.modelContext.delete(tab)
         } else {
-            tab.isWebViewReady = false
+            tab.isManuallySuspended = true
         }
-        self.mediaController.removeSession(for: tab.id)
+        NotificationCenter.default.post(name: .tabClosedOrChanged, object: nil)
         try? self.modelContext.save()
         self.activeTab?.maybeIsActive = true
-
-        // Clean up media and web view in background asynchronously
-        tab.stopMedia {
-            DispatchQueue.main.async {
-                tab.destroyWebView()
-            }
-        }
     }
 
     func closeActiveTab() {
@@ -424,11 +425,36 @@ extension TabManager {
     }
 
     func restoreLastTab() {
-        guard let snapshot = recentlyClosedTabs.popLast() else { return }
-        let container = fetchContainers()
-            .first(where: { $0.id == snapshot.containerID }) ?? activeContainer ?? createContainer()
+        guard let id = recentlyClosedTabs.last?.id else { return }
+        restoreClosedTab(id: id)
+    }
 
-        shiftRestoredTabOrders(in: container, restoring: snapshot)
+    func clearRecentlyClosedTabs() {
+        recentlyClosedTabs.removeAll()
+    }
+
+    static func forgetClosedTabs(in profile: ModelContainer, spaceID: UUID? = nil, urlString: String? = nil) {
+        for window in windows.allObjects where window.modelContainer === profile {
+            window.recentlyClosedTabs.removeAll { item in
+                (spaceID == nil || spaceID == item.containerID) &&
+                    (urlString == nil || item.url.absoluteString == urlString)
+            }
+        }
+    }
+
+    func restoreClosedTab(id: UUID) {
+        guard let index = recentlyClosedTabs.lastIndex(where: { $0.id == id }) else { return }
+        let snapshot = recentlyClosedTabs.remove(at: index)
+        // Reopening in another space could load a URL with the wrong account.
+        guard !deletingSpaceIDs.contains(snapshot.containerID),
+              let container = fetchContainer(id: snapshot.containerID),
+              !container.tabs.contains(where: { $0.id == id })
+        else { return }
+        let folder = container.folders.first { $0.id == snapshot.folderID }
+        folder?.isOpened = true
+        if container.tabs.contains(where: { $0.type == snapshot.type && $0.order == snapshot.order }) {
+            shiftRestoredTabOrders(in: container, restoring: snapshot)
+        }
 
         let restoredTab = Tab(
             id: snapshot.id,
@@ -440,7 +466,8 @@ extension TabManager {
             type: snapshot.type,
             order: snapshot.order,
             tabManager: self,
-            isPrivate: snapshot.isPrivate
+            isPrivate: snapshot.isPrivate || isPrivateWindow,
+            folder: folder
         )
         restoredTab.customTitle = snapshot.customTitle
         restoredTab.savedURL = snapshot.savedURL
@@ -450,7 +477,9 @@ extension TabManager {
         restoredTab.backgroundColorHex = snapshot.backgroundColorHex
 
         modelContext.insert(restoredTab)
-        container.tabs.append(restoredTab)
+        if !container.tabs.contains(where: { $0.id == id }) {
+            container.tabs.append(restoredTab)
+        }
         activateTab(restoredTab)
         try? modelContext.save()
     }
@@ -464,6 +493,10 @@ extension TabManager {
     }
 
     func activateTab(_ tab: Tab) {
+        guard !deletingSpaceIDs.contains(tab.container.id) else { return }
+        if splitTab?.id == tab.id {
+            closeSplitTab()
+        }
         let previousTab = activeTab
         guard previousTab?.id != tab.id else { return }
 
@@ -474,24 +507,27 @@ extension TabManager {
         activeTab?.maybeIsActive = true
         activeContainer = tab.container
 
-        if !tab.isWebViewReady {
-            tab.restoreTransientState(
-                historyManager: tab.historyManager ?? HistoryManager(
-                    modelContainer: modelContainer,
-                    modelContext: modelContext
-                ),
-                downloadManager: tab.downloadManager ?? DownloadManager(
-                    modelContainer: modelContainer,
-                    modelContext: modelContext
-                ),
-                tabManager: self,
-                isPrivate: tab.isPrivate
-            )
-        }
+        restoreTabPageIfNeeded(tab)
 
         togglePiP(tab, previousTab)
         tab.updateHeaderColor()
         scheduleAccessStamp(for: tab)
+    }
+
+    func restoreTabPageIfNeeded(_ tab: Tab) {
+        guard tab.browserPage == nil else { return }
+        tab.restoreTransientState(
+            historyManager: tab.historyManager ?? historyManager ?? HistoryManager(
+                modelContainer: modelContainer,
+                modelContext: modelContext
+            ),
+            downloadManager: tab.downloadManager ?? downloadManager ?? DownloadManager(
+                modelContainer: modelContainer,
+                modelContext: modelContext
+            ),
+            tabManager: self,
+            isPrivate: tab.isPrivate || isPrivateWindow
+        )
     }
 
     private func scheduleAccessStamp(for tab: Tab) {
@@ -502,6 +538,13 @@ extension TabManager {
         }
         accessStampItem = item
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: item)
+    }
+
+    func saveForRestart() throws {
+        flushAccessStamp()
+        if modelContext.hasChanges {
+            try modelContext.save()
+        }
     }
 
     private func flushAccessStamp() {
@@ -518,73 +561,37 @@ extension TabManager {
         try? modelContext.save()
     }
 
-    /// Clean up old tabs that haven't been accessed recently to preserve memory
-    func cleanupOldTabs() {
-        let timeout = SettingsStore.shared.tabAliveTimeout
-        // Skip cleanup if set to "Never" (365 days)
-        guard timeout < 365 * 24 * 60 * 60 else { return }
-
-        let allContainers = fetchContainers()
-        for container in allContainers {
-            for tab in container.tabs {
-                if !tab.isAlive, tab.isWebViewReady, tab.id != activeTab?.id, !tab.isPlayingMedia, tab.type == .normal {
-                    tab.destroyWebView()
+    /// One pass per profile, independent of the number of browser windows.
+    private static func startCleanupTimer() {
+        guard cleanupTimer == nil else { return }
+        cleanupTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { _ in
+            Task { @MainActor in
+                let windows = Self.windows.allObjects
+                guard !windows.isEmpty else {
+                    cleanupTimer?.invalidate()
+                    cleanupTimer = nil
+                    return
+                }
+                let settings = SettingsStore.shared
+                let policy = TabIdlePolicy(
+                    suspendAfter: settings.tabAliveTimeout,
+                    removeAfter: settings.tabRemovalTimeout
+                )
+                let profiles = Dictionary(grouping: windows) { ObjectIdentifier($0.modelContainer) }
+                for group in profiles.values {
+                    // A failed fetch in any window skips this profile until the next pass.
+                    try? policy.apply(to: group, at: Date(), spaceRule: settings.autoClearTabsAfter)
                 }
             }
         }
+        cleanupTimer?.tolerance = 5
     }
 
-    /// Completely remove old normal tabs that haven't been accessed for a long time
-    func removeOldTabs() {
-        let cutoffDate = Date().addingTimeInterval(-SettingsStore.shared.tabRemovalTimeout)
-        let allContainers = fetchContainers()
-
-        for container in allContainers {
-            for tab in container.tabs {
-                if let lastAccessed = tab.lastAccessedAt,
-                   lastAccessed < cutoffDate,
-                   tab.id != activeTab?.id,
-                   !tab.isPlayingMedia,
-                   tab.type == .normal
-                {
-                    closeTab(tab: tab, shouldTrackForRestore: false)
-                }
-            }
+    func hasMediaCapture() throws -> Bool {
+        if [activeTab, splitTab, peekTab].contains(where: { $0?.browserPage?.isCapturingMedia == true }) {
+            return true
         }
-    }
-
-    /// Remove tabs in containers that have a per-space autoClearTabsAfter setting
-    func autoClearContainerTabs() {
-        let settings = SettingsStore.shared
-        let allContainers = fetchContainers()
-
-        for container in allContainers {
-            let policy = settings.autoClearTabsAfter(for: container.id)
-            guard let timeout = policy.seconds else { continue }
-
-            let cutoffDate = Date().addingTimeInterval(-timeout)
-            for tab in container.tabs {
-                if let lastAccessed = tab.lastAccessedAt,
-                   lastAccessed < cutoffDate,
-                   tab.id != activeTab?.id,
-                   !tab.isPlayingMedia,
-                   tab.type == .normal
-                {
-                    closeTab(tab: tab)
-                }
-            }
-        }
-    }
-
-    /// Start the automatic cleanup timer
-    private func startCleanupTimer() {
-        cleanupTimer = Timer.scheduledTimer(withTimeInterval: 60.0, repeats: true) { [weak self] _ in
-            DispatchQueue.main.async {
-                self?.cleanupOldTabs()
-                self?.removeOldTabs()
-                self?.autoClearContainerTabs()
-            }
-        }
+        return try modelContext.fetch(FetchDescriptor<Tab>()).contains { $0.browserPage?.isCapturingMedia == true }
     }
 
     /// Activate a tab by its persistent id. If the tab is in a
@@ -633,7 +640,7 @@ extension TabManager {
     private func fetchContainers() -> [TabContainer] {
         do {
             let descriptor = FetchDescriptor<TabContainer>(sortBy: [SortDescriptor(\.lastAccessedAt, order: .reverse)])
-            return try modelContext.fetch(descriptor)
+            return try modelContext.fetch(descriptor).filter { !deletingSpaceIDs.contains($0.id) }
         } catch {
             // Failed to fetch containers
         }
@@ -658,6 +665,7 @@ extension TabManager {
     }
 
     private func trackRecentlyClosedTab(_ tab: Tab) {
+        recentlyClosedTabs.removeAll { $0.id == tab.id }
         recentlyClosedTabs.append(ClosedTabSnapshot(tab: tab))
         if recentlyClosedTabs.count > maxRecentlyClosedTabs {
             recentlyClosedTabs.removeFirst(recentlyClosedTabs.count - maxRecentlyClosedTabs)
@@ -684,51 +692,82 @@ private extension TabManager {
         }
     }
 
-    func prepareForContainerDeletion(isActiveContainer: Bool) {
-        guard isActiveContainer else { return }
-
-        activeTab?.maybeIsActive = false
-        activeTab = nil
-        activeContainer = nil
+    func refreshMovedTab(_ id: UUID, from sourceID: UUID, to destinationID: UUID, oldFolderID: UUID?) {
+        // SwiftData refreshes registered models when fetched, including each cached inverse separately.
+        let descriptor = FetchDescriptor<Tab>(predicate: #Predicate { $0.id == id })
+        let tab = (try? modelContext.fetch(descriptor).first) ?? [activeTab, splitTab].compactMap { $0 }
+            .first { $0.id == id }
+        let source = fetchContainer(id: sourceID)
+        _ = fetchContainer(id: destinationID)
+        if let oldFolderID {
+            let folder = FetchDescriptor<Folder>(predicate: #Predicate { $0.id == oldFolderID })
+            _ = try? modelContext.fetch(folder)
+        }
+        if let tab {
+            resetMovedTab(tab, from: source)
+        }
     }
 
-    func deleteContainerContents(_ container: TabContainer, containerId: UUID) {
-        for tab in Array(container.tabs) {
+    func resetMovedTab(_ tab: Tab, from source: TabContainer?) {
+        let oldPage = tab.browserPage
+        tab.closePage()
+        oldPage?.stopLoading()
+        mediaController.removeSession(for: tab.id)
+
+        tab.passwordCoordinator?.clearAutofillState()
+        tab.passwordCoordinator?.tab = nil
+        tab.passwordCoordinator = nil
+        tab.hasNavigationError = false
+        tab.navigationError = nil
+        tab.failedURL = nil
+        tab.hoveredLinkURL = nil
+        tab.qaState.isMultiDeviceActive = false
+        tab.qaState.isCrossEngineActive = false
+
+        if splitTab?.id == tab.id {
+            closeSplitTab()
+        }
+        selectReplacementTab(for: tab.id, in: source)
+    }
+
+    func selectReplacementTab(for id: UUID, in container: TabContainer?) {
+        guard activeTab?.id == id else { return }
+        let candidates = container?.tabs.filter { !$0.isDeleted && $0.id != id && !$0.isManuallySuspended } ?? []
+        let latestLoaded = candidates.filter(\.isWebViewReady).max {
+            ($0.lastAccessedAt ?? .distantPast) < ($1.lastAccessedAt ?? .distantPast)
+        }
+        if let replacement = latestLoaded ?? candidates.first {
+            activateTab(replacement)
+        } else {
+            activeTab?.maybeIsActive = false
+            activeTab = nil
+        }
+    }
+
+    func prepareForContainerDeletion(_ id: UUID) {
+        deletingSpaceIDs.insert(id)
+        recentlyClosedTabs.removeAll { $0.containerID == id }
+        if peekTab?.container.id == id {
+            peekTab?.destroyWebView()
+            peekTab = nil
+        }
+        if splitTab?.container.id == id {
+            splitTab = nil
+        }
+        if activeContainer?.id == id {
+            activeTab?.maybeIsActive = false
+            activeTab = nil
+            activeContainer = nil
+            if let fallback = fetchContainers().first {
+                activateContainer(fallback)
+            }
+        }
+        guard let container = fetchContainer(id: id) else { return }
+        for tab in container.tabs {
             if tab.isWebViewReady {
                 tab.destroyWebView()
             }
             mediaController.removeSession(for: tab.id)
-            modelContext.delete(tab)
-        }
-
-        for folder in Array(container.folders) {
-            modelContext.delete(folder)
-        }
-
-        for history in fetchHistory(for: containerId) {
-            modelContext.delete(history)
-        }
-    }
-
-    func activateFallbackContainerIfNeeded(afterDeletingActiveContainer wasActiveContainer: Bool) {
-        guard wasActiveContainer else { return }
-
-        if let nextContainer = fetchContainers().first {
-            activateContainer(nextContainer)
-        } else {
-            _ = createContainer()
-        }
-    }
-
-    func fetchHistory(for containerId: UUID) -> [History] {
-        let descriptor = FetchDescriptor<History>(
-            predicate: #Predicate { $0.container?.id == containerId }
-        )
-
-        do {
-            return try modelContext.fetch(descriptor)
-        } catch {
-            return []
         }
     }
 }

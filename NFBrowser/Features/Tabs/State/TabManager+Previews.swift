@@ -3,7 +3,18 @@ import SwiftUI
 
 extension TabManager {
     func openSplitTab(_ tab: Tab) {
-        guard tab.id != activeTab?.id else { return }
+        guard tab.id != activeTab?.id, !deletingSpaceIDs.contains(tab.container.id) else { return }
+        if let activeTab {
+            restoreTabPageIfNeeded(activeTab)
+        } else {
+            guard let main = splitCandidate(in: tab.container, excluding: tab.id) else {
+                closeSplitTab()
+                activateTab(tab)
+                return
+            }
+            activateTab(main)
+        }
+        restoreTabPageIfNeeded(tab)
         splitTab = tab
     }
 
@@ -12,9 +23,11 @@ extension TabManager {
     }
 
     func swapSplitTabs() {
-        guard let currentSplit = splitTab, let currentActive = activeTab else { return }
-        splitTab = currentActive
+        guard let currentSplit = splitTab, let currentActive = activeTab,
+              !deletingSpaceIDs.contains(currentSplit.container.id)
+        else { return }
         activateTab(currentSplit)
+        openSplitTab(currentActive)
     }
 
     func toggleSplitWithNextTab() {
@@ -22,11 +35,13 @@ extension TabManager {
             splitTab = nil
             return
         }
-        guard let currentTab = activeTab, let container = activeContainer else { return }
-        let otherTabs = container.tabs.filter { $0.id != currentTab.id }
-        if let nextTab = otherTabs.first {
-            openSplitTab(nextTab)
-        }
+        guard let container = activeContainer,
+              let nextTab = splitCandidate(in: container, excluding: activeTab?.id) else { return }
+        openSplitTab(nextTab)
+    }
+
+    private func splitCandidate(in container: TabContainer, excluding id: UUID?) -> Tab? {
+        container.tabs.first { $0.id != id && !$0.isManuallySuspended && !$0.isDeleted }
     }
 
     // MARK: - Peek (Floating Preview)
@@ -34,13 +49,7 @@ extension TabManager {
     func openPeek(url: URL) {
         guard let container = activeContainer else { return }
 
-        if let existing = peekTab {
-            existing.stopMedia {
-                DispatchQueue.main.async {
-                    existing.destroyWebView()
-                }
-            }
-        }
+        peekTab?.closePage()
 
         let cleanHost = url.host?.replacingOccurrences(of: "www.", with: "") ?? "New Tab"
         let faviconURL = URL(string: "https://\(cleanHost)/favicon.ico")
@@ -62,14 +71,14 @@ extension TabManager {
             historyManager: hManager,
             downloadManager: dManager,
             tabManager: self,
-            isPrivate: false
+            isPrivate: isPrivateWindow
         )
 
         newTab.restoreTransientState(
             historyManager: hManager,
             downloadManager: dManager,
             tabManager: self,
-            isPrivate: false
+            isPrivate: isPrivateWindow
         )
 
         withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
@@ -82,11 +91,7 @@ extension TabManager {
         withAnimation(.easeOut(duration: 0.18)) {
             self.peekTab = nil
         }
-        tab.stopMedia {
-            DispatchQueue.main.async {
-                tab.destroyWebView()
-            }
-        }
+        tab.closePage()
     }
 
     func promotePeekTab() {

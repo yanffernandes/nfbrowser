@@ -2,67 +2,28 @@ import SwiftUI
 
 struct BrowserSplitView: View {
     @EnvironmentObject var tabManager: TabManager
-    @EnvironmentObject var appState: AppState
-    @EnvironmentObject var toolbarManager: ToolbarManager
     @EnvironmentObject var sidebarManager: SidebarManager
     @EnvironmentObject var toastManager: ToastManager
     @EnvironmentObject private var browserAgentTerminal: BrowserAgentTerminalManager
 
-    private var targetSide: SplitSide {
-        sidebarManager.sidebarPosition == .primary ? .primary : .secondary
-    }
-
-    private var splitFraction: FractionHolder {
-        sidebarManager.sidebarPosition == .primary
-            ? sidebarManager.currentFraction
-            : sidebarManager.currentFraction.inverted()
-    }
-
-    private var minPF: CGFloat {
-        sidebarManager.sidebarPosition == .primary ? 0.16 : 0.60
-    }
-
-    private var minSF: CGFloat {
-        sidebarManager.sidebarPosition == .primary ? 0.60 : 0.16
-    }
-
-    private var prioritySide: SplitSide {
-        sidebarManager.sidebarPosition == .primary ? .primary : .secondary
-    }
-
     var body: some View {
-        HSplit(left: { primaryPane() }, right: { secondaryPane() })
-            .hide(sidebarManager.hiddenSidebar)
-            .splitter { SidebarSplitter() }
-            .fraction(splitFraction)
-            .constraints(
-                minPFraction: minPF,
-                minSFraction: minSF,
-                priority: prioritySide
-            )
-            .styling(visibleThickness: 1)
-    }
-
-    private func primaryPane() -> some View {
-        paneContent(
-            isSidebarPane: sidebarManager.sidebarPosition == .primary,
-            isOtherPaneHidden: sidebarManager.hiddenSidebar.side == .secondary
-        )
-    }
-
-    private func secondaryPane() -> some View {
-        paneContent(
-            isSidebarPane: sidebarManager.sidebarPosition == .secondary,
-            isOtherPaneHidden: sidebarManager.hiddenSidebar.side == .primary
-        )
-    }
-
-    @ViewBuilder
-    private func paneContent(isSidebarPane: Bool, isOtherPaneHidden: Bool) -> some View {
-        if isSidebarPane, !isOtherPaneHidden {
-            SidebarView()
-        } else {
+        let position = sidebarManager.sidebarPosition
+        let hidden = sidebarManager.isSidebarHidden
+        SidebarResizeArea(showsHandle: !hidden) { width, available in
+            // Keep the page and its terminal mounted when moving or hiding the sidebar.
             contentView()
+                .environment(\.needsWindowControls, hidden || SidebarStyle(width: width) == .icons)
+                .frame(width: max(1, available - (hidden ? 0 : width)))
+                .frame(maxWidth: .infinity, alignment: position == .primary ? .trailing : .leading)
+                .overlay(alignment: position.alignment) {
+                    if !hidden, width > 0 {
+                        SidebarView()
+                            .frame(width: width)
+                            .clipped()
+                            .transition(.move(edge: position.edge))
+                    }
+                }
+                .clipped()
         }
     }
 
@@ -89,39 +50,6 @@ struct BrowserSplitView: View {
         .constraints(minPFraction: 0.50, minSFraction: 0.15, priority: .primary)
         .styling(visibleThickness: 1)
         .toast(manager: toastManager)
-    }
-}
-
-@MainActor
-private struct SidebarSplitter: SplitDivider {
-    var styling: SplitStyling
-    @State private var isHovering = false
-
-    init() {
-        self.styling = SplitStyling(color: .clear, inset: 0, visibleThickness: 1, invisibleThickness: 12)
-    }
-
-    init(styling: SplitStyling) {
-        self.styling = styling
-    }
-
-    var body: some View {
-        ZStack {
-            Color.clear
-                .frame(width: 12)
-
-            Rectangle()
-                .fill(isHovering ? Color.white.opacity(0.35) : Color.clear)
-                .frame(width: 1)
-                .animation(.easeInOut(duration: 0.15), value: isHovering)
-        }
-        .contentShape(Rectangle())
-        .onHover { hovering in
-            isHovering = hovering
-        }
-        #if targetEnvironment(macCatalyst) || os(macOS)
-        .cursor(NSCursor.resizeLeftRight)
-        #endif
     }
 }
 

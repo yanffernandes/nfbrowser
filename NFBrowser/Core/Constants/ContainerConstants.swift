@@ -17,7 +17,6 @@ enum ContainerConstants {
         static let compactButtonWidth: CGFloat = 12
         static let popoverWidth: CGFloat = 300
         static let newContainerDialogWidth: CGFloat = 450
-        static let newContainerDialogHeight: CGFloat = 380
         static let minDialogWidth: CGFloat = 450
         static let minDialogHeight: CGFloat = 250
         static let emojiButtonSize: CGFloat = 32

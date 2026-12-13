@@ -18,6 +18,7 @@ struct OraInput: View {
     var isSecure: Bool = false
     var leadingIcon: String?
     var trailingIcon: String?
+    var focusOnAppear = false
     var onSubmit: (() -> Void)?
 
     @Environment(\.theme) private var theme
@@ -123,6 +124,14 @@ struct OraInput: View {
                 .font(.system(size: fontSize))
                 .foregroundColor(textColor)
                 .focused($isFocused)
+                .task {
+                    guard focusOnAppear else { return }
+                    // Wait for the dialog's field to join the window's responder chain.
+                    await Task.yield()
+                    if !Task.isCancelled {
+                        isFocused = true
+                    }
+                }
                 .onSubmit { onSubmit?() }
 
                 if let icon = trailingIcon {
