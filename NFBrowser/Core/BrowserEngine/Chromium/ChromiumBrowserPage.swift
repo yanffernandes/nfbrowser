@@ -292,6 +292,9 @@ extension ChromiumBrowserPage: NFChromiumBrowserViewDelegate {
     }
 
     func chromiumBrowserViewDidClose(_ view: NFChromiumBrowserView) {
+        // CEF also closes every live renderer on quit. Forwarding that event
+        // would remove the saved tab from the session on disk.
+        guard !NFChromiumRuntime.shared.isShuttingDown else { return }
         delegate?.browserPageDidClose(self)
     }
 

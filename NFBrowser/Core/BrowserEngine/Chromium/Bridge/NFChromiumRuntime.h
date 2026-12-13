@@ -16,6 +16,8 @@ typedef NS_ENUM(NSInteger, NFChromiumCookiePolicy) {
 @property (class, nonatomic, readonly, strong) NFChromiumRuntime *shared;
 
 @property (nonatomic, readonly) BOOL isRunning;
+/// True while CEF drains browser close callbacks for the whole application.
+@property (nonatomic, readonly) BOOL isShuttingDown;
 /// Full CEF version, e.g. "154.0.34+g14c5a08+chromium-154.0.8037.98".
 @property (nonatomic, readonly, copy) NSString *cefVersion;
 /// Chromium version, e.g. "154.0.8037.98".
